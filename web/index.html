@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CRM Inteligente · Atención con IA</title>
+  <link rel="stylesheet" href="/web/styles.css">
+</head>
+<body>
+  <div id="app">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">◎</span><div><strong>CRM Inteligente</strong><small>atención aumentada</small></div></div>
+      <nav id="nav">
+        <button data-view="dashboard" class="active">▦ <span>Dashboard</span></button>
+        <button data-view="contacts">◉ <span>Contactos</span></button>
+        <button data-view="tickets">⚑ <span>Bandeja humana</span></button>
+        <button data-view="chat">✉ <span>Chat del cliente</span></button>
+        <button data-view="knowledge">▤ <span>Conocimiento</span></button>
+        <button data-view="audit">≡ <span>Auditoría IA</span></button>
+      </nav>
+      <div class="sidebar-foot">
+        <div id="mode" class="mode">Clasificador: …</div>
+        <button id="logout" class="link-button">Cerrar sesión</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div><h1 id="view-title">Dashboard</h1><p id="view-subtitle">Visión integral de clientes, atención y automatización</p></div>
+        <div id="user-chip" class="user-chip">Sin sesión</div>
+      </header>
+
+      <section id="view-dashboard" class="view active">
+        <div id="kpis" class="kpi-grid"></div>
+        <div class="chart-grid">
+          <article class="card wide"><h2>Mensajes por día</h2><div id="chart-daily" class="chart"></div></article>
+          <article class="card"><h2>Canales de entrada</h2><div id="chart-channels" class="chart"></div></article>
+          <article class="card"><h2>Intenciones detectadas</h2><div id="chart-intents" class="chart"></div></article>
+          <article class="card"><h2>Acciones de agentes</h2><div id="chart-actions" class="chart"></div></article>
+          <article class="card"><h2>Estado de tickets</h2><div id="chart-tickets" class="chart"></div></article>
+        </div>
+      </section>
+
+      <section id="view-contacts" class="view">
+        <div class="toolbar"><input id="contact-search" placeholder="Buscar por nombre, empresa o correo…"><span id="contact-count" class="muted"></span></div>
+        <div class="split">
+          <div class="card table-card"><table><thead><tr><th>Cliente</th><th>Canales</th><th>Conversaciones</th></tr></thead><tbody id="contacts-table"></tbody></table></div>
+          <div id="contact-detail" class="card detail"><p class="muted">Selecciona un contacto para ver su historial unificado.</p></div>
+        </div>
+      </section>
+
+      <section id="view-tickets" class="view">
+        <div class="split">
+          <div class="card"><h2>Casos escalados</h2><div id="ticket-list" class="ticket-list"></div></div>
+          <div id="ticket-detail" class="card detail"><p class="muted">Selecciona un caso para intervenir.</p></div>
+        </div>
+      </section>
+
+      <section id="view-chat" class="view">
+        <div class="chat-layout">
+          <div class="card chat-card">
+            <div class="chat-head"><strong>Ventana de atención</strong><span id="chat-state" class="badge">Nueva conversación</span></div>
+            <div id="chat-messages" class="chat-messages"><div class="bubble ai">¡Hola! Soy el asistente del CRM. Cuéntame en qué puedo ayudarte.</div></div>
+            <div id="chat-form" class="chat-form">
+              <input id="chat-name" placeholder="Tu nombre">
+              <input id="chat-email" placeholder="correo@ejemplo.com">
+              <div class="chat-row"><input id="chat-input" placeholder="Escribe tu mensaje…"><button id="chat-send" class="primary">Enviar</button></div>
+            </div>
+          </div>
+          <div class="card side-info"><h2>Cómo funciona</h2>
+            <ol><li>El clasificador detecta intención, categoría, prioridad y confianza.</li>
+            <li>El orquestador elige un agente: soporte, ventas o ejecutor.</li>
+            <li>Si la confianza es baja o el caso es sensible, interviene una persona desde la bandeja.</li>
+            <li>Toda acción queda registrada en la auditoría.</li></ol>
+            <p class="muted">Prueba: <code>¿Cuánto cuesta el plan Pro?</code>, <code>¿Dónde está mi pedido PED-1042?</code>, <code>Quiero hablar con un humano</code>.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-knowledge" class="view">
+        <div class="split">
+          <div class="card"><h2>Base de conocimiento (RAG)</h2><div id="knowledge-list" class="knowledge-list"></div></div>
+          <div class="card"><h2>Agregar documento</h2>
+            <form id="knowledge-form" class="form">
+              <label>Título<input name="title" required></label>
+              <label>Contenido<textarea name="content" rows="7" required></textarea></label>
+              <label>Categoría<select name="category"><option>general</option><option>soporte</option><option>ventas</option><option>postventa</option></select></label>
+              <button class="primary" type="submit">Indexar documento</button>
+              <p id="knowledge-result" class="muted"></p>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-audit" class="view">
+        <div class="card table-card"><h2>Registro de decisiones y acciones</h2><table><thead><tr><th>Agente</th><th>Acción</th><th>Conversación</th><th>Fecha</th></tr></thead><tbody id="audit-table"></tbody></table></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="login-overlay" class="overlay">
+    <form id="login-form" class="login-card">
+      <h2>Acceso al CRM</h2>
+      <p class="muted">Usuarios demo · contraseña <code>demo1234</code></p>
+      <label>Correo<input id="login-email" type="email" value="admin@crm.demo" required></label>
+      <label>Contraseña<input id="login-password" type="password" value="demo1234" required></label>
+      <button class="primary" type="submit">Entrar</button>
+      <div class="demo-users"><button type="button" data-email="admin@crm.demo">Admin</button><button type="button" data-email="agente@crm.demo">Agente</button><button type="button" data-email="supervisor@crm.demo">Supervisor</button></div>
+      <p id="login-error" class="error"></p>
+    </form>
+  </div>
+  <script src="/web/app.js"></script>
+</body>
+</html>
