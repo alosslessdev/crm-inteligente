@@ -8,7 +8,7 @@
 | Capa de comunicación | `app/main.py` (API Gateway REST), `/ws` (WebSocket), `app/channels.py` (adaptadores de canal) |
 | Capa de inteligencia artificial | `jev.py` (clasificador JEV), `orchestrator.py` (agente orquestador), `agents.py` (agentes con herramientas), `rag.py` (base de conocimiento), `llm_provider.py` (inferencia) |
 | Intervención humana | `GET/POST /api/tickets/...` + bandeja en la UI, con respuesta de vuelta al cliente por su canal |
-| Capa de datos | `db.py` (PostgreSQL/SQLite), `ActionLog` (auditoría), `KnowledgeDoc` (vector local), Redis/Colas en producción |
+| Capa de datos | `db.py` (PostgreSQL con pgvector o SQLite), `ActionLog` (auditoría), `KnowledgeDoc` (vectores), `queue.py` y `events.py` (Redis) |
 
 ### Correcciones aplicadas al diagrama
 
@@ -108,22 +108,51 @@ es registrar un adaptador en `ADAPTERS`.
 opencode real. Para el informe final se recomienda un conjunto de 30–50 mensajes etiquetados y
 reportar precisión por intención, matriz de confusión y tasa de escalado por umbral.
 
-## Paso a producción
+## Base vectorial (pgvector)
 
-- **Base vectorial**: sustituir el recuperador local por `pgvector`. Esquema mínimo:
+`knowledge_docs.embedding` es `vector(256)` en PostgreSQL y JSON en SQLite (`VectorType` en
+`db.py`). `init_db()` crea la extensión y el índice:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS vector;
-ALTER TABLE knowledge_docs ADD COLUMN embedding vector(256);
-CREATE INDEX ON knowledge_docs USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100);
+CREATE INDEX IF NOT EXISTS knowledge_docs_embedding_idx
+  ON knowledge_docs USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100);
 ```
 
-  La interfaz `rag.retrieve(db, query, k)` permanece igual; solo cambia la implementación.
+`rag.retrieve()` calcula el vector de la consulta con el mismo TF-IDF con hashing y ejecuta la
+búsqueda en el motor:
 
-- **Colas**: publicar mensajes entrantes en Redis/RabbitMQ y ejecutar los agentes en workers, con
-  reintentos y `external_id` como clave de idempotencia.
+```sql
+SELECT id, 1 - (embedding <=> CAST(:qv AS vector)) AS score
+FROM knowledge_docs ORDER BY embedding <=> CAST(:qv AS vector) LIMIT :k
+```
+
+Con SQLite cae a coseno en Python. La interfaz `retrieve(db, query, k)` no cambia.
+
+## Colas y eventos (Redis)
+
+| Pieza | Responsabilidad |
+|---|---|
+| `queue.py` | Lista `crm:jobs` (LPUSH/BRPOP), `crm:jobs:failed` y estadísticas |
+| `worker.py` | Consume trabajos, ejecuta el pipeline y reintenta hasta `WORKER_MAX_ATTEMPTS` |
+| `events.py` | Publica en `crm:events:{conversation_id}`; cada API suscrita reenvía a sus WebSocket |
+
+En modo cola la API crea contacto y conversación, encola `{"conversation_id","contact_id","text",
+"channel","external_id"}` y responde `{"queued": true}`; el worker clasifica, ejecuta el agente,
+persiste la respuesta y la publica. Si Redis no está disponible, `QUEUE_BACKEND=sync` procesa en
+el proceso de API y el bus usa `ConnectionManager` en memoria.
+
+Detalle de implementación: el cliente de cola usa `socket_timeout=None` porque redis-py aplica 5 s
+por defecto y abortaría el `BRPOP`; el worker se reconecta y sale con código 1 tras cinco fallos
+consecutivos.
+
+## Paso a producción
+
+- **Embeddings reales**: sustituir el TF-IDF con hashing por un modelo de embeddings y mantener
+  pgvector (la interfaz `rag.retrieve` no cambia).
+- **Escalado horizontal**: ya hay pub/sub entre procesos; falta desplegar varios workers y APIs
+  detrás de un balanceador y vigilar `crm:jobs:failed`.
 - **Canales reales**: credenciales de WhatsApp Business Cloud API y Gmail con Pub/Sub; el webhook
   de verificación ya está implementado.
-- **Tiempo real multi-worker**: reemplazar `ConnectionManager` por Redis pub/sub.
 - **Seguridad**: HTTPS, `SECRET_KEY` real, rotación de tokens, permisos por tenant y
   cumplimiento de datos personales (consentimiento y retención de conversaciones).

@@ -13,9 +13,11 @@ from sqlalchemy.orm import Session
 
 from . import analytics, channels, rag
 from .config import settings
-from .db import ActionLog, Contact, Conversation, KnowledgeDoc, Message, Order, Solicitud, Ticket, User, get_db, now
+from .db import ActionLog, Contact, Conversation, KnowledgeDoc, Message, Order, Solicitud, Ticket, User, get_db, now, uses_pgvector
+from .events import bus
 from .llm_provider import engine_status
-from .orchestrator import process_inbound
+from .orchestrator import open_conversation, process_inbound
+from .queue import queue
 from .realtime import manager
 from .seed import initialize
 from .security import create_token, current_user, decode_token, hash_password, require_roles, verify_password
@@ -24,7 +26,13 @@ from .security import create_token, current_user, decode_token, hash_password, r
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     initialize()
-    yield
+    queue.connect()
+    bus.connect()
+    bus.start_subscriber()
+    try:
+        yield
+    finally:
+        await bus.stop_subscriber()
 
 
 app = FastAPI(title="CRM Inteligente", version="1.0.0", lifespan=lifespan)
@@ -172,7 +180,18 @@ def index() -> FileResponse:
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok", "jev": engine_status(), "canales": sorted(channels.ADAPTERS)}
+    return {
+        "status": "ok",
+        "jev": engine_status(),
+        "canales": sorted(channels.ADAPTERS),
+        "cola": queue.stats(),
+        "vectores": {"pgvector": uses_pgvector(), "dimension": settings.vector_dim},
+    }
+
+
+@app.get("/api/queue/status")
+def queue_status(_: User = Depends(current_user)) -> dict:
+    return queue.stats()
 
 
 @app.post("/api/auth/login")
@@ -208,6 +227,7 @@ def create_user(payload: LoginIn, role: str = "agente",
 async def chat(payload: ChatIn, db: Session = Depends(get_db)) -> dict:
     if not payload.text.strip():
         raise HTTPException(status_code=400, detail="El mensaje no puede estar vacío")
+    conversation = None
     if payload.conversation_id:
         conversation = db.get(Conversation, payload.conversation_id)
         if conversation is None:
@@ -219,6 +239,20 @@ async def chat(payload: ChatIn, db: Session = Depends(get_db)) -> dict:
             "name": payload.name, "email": payload.email, "channel": payload.channel
         })
         channel = payload.channel
+
+    if queue.enabled:
+        conversation = conversation or open_conversation(db, contact, channel)
+        db.commit()
+        queue.enqueue({
+            "conversation_id": conversation.id, "contact_id": contact.id,
+            "text": payload.text.strip(), "channel": channel,
+        })
+        return {
+            "queued": True,
+            "conversation_id": conversation.id,
+            "ws_ticket": create_token({"kind": "guest", "conversation_id": conversation.id}),
+        }
+
     result = await process_inbound(db, contact, payload.text.strip(), channel)
     result["ws_ticket"] = create_token({"kind": "guest", "conversation_id": result["conversation_id"]})
     return result
@@ -250,7 +284,17 @@ async def channel_webhook(
         contact_payload = dict(item.contact)
         contact_payload.setdefault("channel", channel)
         contact = find_or_create_contact(db, contact_payload)
-        resultados.append(await process_inbound(db, contact, item.text, channel, item.external_id))
+        if queue.enabled:
+            conversation = open_conversation(db, contact, channel)
+            db.commit()
+            queue.enqueue({
+                "conversation_id": conversation.id, "contact_id": contact.id,
+                "text": item.text, "channel": channel, "external_id": item.external_id,
+            })
+            resultados.append({"queued": True, "conversation_id": conversation.id,
+                               "external_id": item.external_id})
+        else:
+            resultados.append(await process_inbound(db, contact, item.text, channel, item.external_id))
     return {"proveedor": adapter.provider, "total": len(resultados), "resultados": resultados}
 
 
@@ -400,7 +444,7 @@ async def reply_ticket(ticket_id: int, payload: ReplyIn, db: Session = Depends(g
     db.commit()
     delivery = _deliver_human(db, conversation, message)
     db.commit()
-    await manager.publish(conversation.id, {
+    await bus.publish(conversation.id, {
         "type": "mensaje", "conversation_id": conversation.id,
         "reply": {"id": message.id, "text": message.text, "sender": "humano"},
     })
@@ -432,7 +476,7 @@ async def resolve_ticket(ticket_id: int, payload: ResolveIn, db: Session = Depen
     db.commit()
     delivery = _deliver_human(db, ticket.conversation, closing)
     db.commit()
-    await manager.publish(ticket.conversation_id, {
+    await bus.publish(ticket.conversation_id, {
         "type": "resuelto", "conversation_id": ticket.conversation_id,
         "reply": {"id": closing.id, "text": closing.text, "sender": "humano"},
     })

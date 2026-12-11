@@ -62,14 +62,14 @@ def summary(db: Session) -> dict:
         .scalar() or 0
     )
 
-    start = (now() - timedelta(days=6)).date()
+    start = (now() - timedelta(days=6)).replace(hour=0, minute=0, second=0, microsecond=0)
     daily_rows = (
         db.query(
             func.date(Message.created_at).label("day"),
             func.sum(case((Message.direction == "entrante", 1), else_=0)).label("entrantes"),
             func.sum(case((Message.direction == "saliente", 1), else_=0)).label("salientes"),
         )
-        .filter(Message.created_at >= str(start))
+        .filter(Message.created_at >= start)
         .group_by(func.date(Message.created_at))
         .order_by(func.date(Message.created_at))
         .all()

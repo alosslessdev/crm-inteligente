@@ -4,10 +4,32 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Iterator
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
+from sqlalchemy.types import TypeDecorator
 
 from .config import settings
+
+try:  # pgvector es opcional: sin él se usa JSON (SQLite / pruebas)
+    from pgvector.sqlalchemy import Vector
+except ImportError:  # pragma: no cover
+    Vector = None
+
+
+class VectorType(TypeDecorator):
+    """`vector(N)` en PostgreSQL con pgvector; JSON en cualquier otro motor."""
+
+    impl = JSON
+    cache_ok = True
+
+    def __init__(self, dim: int) -> None:
+        super().__init__()
+        self.dim = dim
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "postgresql" and Vector is not None:
+            return dialect.type_descriptor(Vector(self.dim))
+        return dialect.type_descriptor(JSON())
 
 
 def now() -> datetime:
@@ -104,7 +126,7 @@ class KnowledgeDoc(Base):
     content: Mapped[str] = mapped_column(Text)
     category: Mapped[str] = mapped_column(String(60), default="general")
     source: Mapped[str] = mapped_column(String(200), default="manual")
-    embedding: Mapped[list] = mapped_column(JSON, default=list)
+    embedding: Mapped[list | None] = mapped_column(VectorType(settings.vector_dim), nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
@@ -146,7 +168,20 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 
 def init_db() -> None:
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(engine)
+    if engine.dialect.name == "postgresql" and Vector is not None:
+        with engine.begin() as connection:
+            connection.execute(text(
+                "CREATE INDEX IF NOT EXISTS knowledge_docs_embedding_idx "
+                "ON knowledge_docs USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100)"
+            ))
+
+
+def uses_pgvector() -> bool:
+    return engine.dialect.name == "postgresql" and Vector is not None
 
 
 def get_db() -> Iterator:

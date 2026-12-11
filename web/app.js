@@ -173,9 +173,41 @@ function connectWS(ticket) {
   state.ws.onmessage = (event) => {
     const data = JSON.parse(event.data);
     if (data.reply) addBubble(data.reply.text, data.reply.sender === 'humano' ? 'humano' : 'ai', data.reply.id);
+    if (data.type === 'mensaje') $('chat-state').textContent = 'Respondido por el agente';
     if (data.type === 'escalado') $('chat-state').textContent = 'Agente humano en camino';
     if (data.type === 'resuelto') $('chat-state').textContent = 'Caso resuelto';
   };
+}
+
+// Modo cola: la respuesta llega por WebSocket; se sincroniza el historial por si el evento
+// se publicó antes de que el cliente abriera la conexión.
+async function syncHistory() {
+  if (!state.conversationId || !state.wsTicket) return;
+  try {
+    const data = await api(`/api/conversations/${state.conversationId}?ticket=${encodeURIComponent(state.wsTicket)}`);
+    for (const message of data.messages) {
+      if (message.direction === 'saliente') {
+        addBubble(message.text, message.sender === 'humano' ? 'humano' : 'ai', message.id);
+      }
+    }
+    if (data.status === 'escalada') $('chat-state').textContent = 'Agente humano en camino';
+    if (data.status === 'cerrada') $('chat-state').textContent = 'Caso resuelto';
+  } catch (e) { /* el historial aún no existe */ }
+}
+
+function startSync() {
+  stopSync();
+  let elapsed = 0;
+  state.syncTimer = setInterval(async () => {
+    elapsed += 2500;
+    await syncHistory();
+    const replies = document.querySelectorAll('#chat-messages .bubble.ai, #chat-messages .bubble.humano').length;
+    if (replies > 1 || elapsed >= 120000) stopSync();
+  }, 2500);
+}
+
+function stopSync() {
+  if (state.syncTimer) { clearInterval(state.syncTimer); state.syncTimer = null; }
 }
 
 async function sendChat() {
@@ -190,6 +222,11 @@ async function sendChat() {
     } });
     state.conversationId = result.conversation_id;
     if (result.ws_ticket) connectWS(result.ws_ticket);
+    if (result.queued) {
+      $('chat-state').textContent = 'En cola…';
+      startSync();
+      return;
+    }
     const intent = result.classification?.intent || 'sin clasificar';
     $('chat-state').textContent = result.escalated
       ? `JEV: ${intent} → humano`

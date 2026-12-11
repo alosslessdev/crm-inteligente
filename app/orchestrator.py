@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from . import agents, channels
 from .db import ActionLog, Contact, Conversation, Message, Ticket, now
 from .jev import classify
-from .realtime import manager
+from .events import bus
 
 AGENT_NAMES = ("ejecutor", "soporte", "ventas")
 
@@ -91,16 +91,17 @@ async def _publish(conversation: Conversation, message: Message, event_type: str
     }
     if ticket_id is not None:
         payload["ticket_id"] = ticket_id
-    await manager.publish(conversation.id, payload)
+    await bus.publish(conversation.id, payload)
 
 
 async def process_inbound(db: Session, contact: Contact, text: str, channel: str,
-                          external_id: str | None = None) -> dict:
+                          external_id: str | None = None,
+                          conversation: Conversation | None = None) -> dict:
     """Procesa un mensaje entrante y devuelve el resultado de la atención."""
     if external_id and db.query(Message.id).filter(Message.external_id == external_id).first():
         return {"duplicate": True, "external_id": external_id}
 
-    conversation = open_conversation(db, contact, channel)
+    conversation = conversation or open_conversation(db, contact, channel)
     history = _history(db, conversation.id)
     classification = classify(text, channel=channel, contact_name=contact.name, history=history)
 

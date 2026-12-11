@@ -1,8 +1,8 @@
 """Recuperación aumentada (RAG) sobre la base de conocimiento.
 
-Implementación local determinista: TF-IDF disperso con hashing (256 dimensiones).
-No requiere servicios externos; en producción se sustituye por pgvector manteniendo
-la misma interfaz `retrieve(db, query, k)`.
+Embeddings deterministas: TF-IDF disperso con hashing (256 dimensiones por defecto), sin
+depender de un modelo de embeddings externo. El almacenamiento y la búsqueda usan **pgvector**
+en PostgreSQL (distancia coseno con índice ivfflat) y JSON + coseno en Python en SQLite.
 """
 from __future__ import annotations
 
@@ -11,22 +11,23 @@ import math
 import re
 from collections import Counter
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .db import KnowledgeDoc
+from .db import KnowledgeDoc, Vector
 from .jev import normalize
 
-DIM = 256
+DIM = settings.vector_dim
 TOKEN_RE = re.compile(r"[a-z0-9áéíóúñ]+")
 
 
-def tokens(text: str) -> list[str]:
-    return TOKEN_RE.findall(normalize(text))
+def tokens(text_value: str) -> list[str]:
+    return TOKEN_RE.findall(normalize(text_value))
 
 
-def vectorize(text: str, idf: dict[str, float]) -> list[float]:
-    counts = Counter(tokens(text))
+def vectorize(text_value: str, idf: dict[str, float]) -> list[float]:
+    counts = Counter(tokens(text_value))
     vector = [0.0] * DIM
     for token, count in counts.items():
         digest = hashlib.sha1(token.encode()).digest()
@@ -59,16 +60,37 @@ def cosine(left: list[float], right: list[float]) -> float:
     return round(sum(a * b for a, b in zip(left, right)), 4)
 
 
+def using_pgvector(db: Session) -> bool:
+    bind = db.get_bind()
+    return bind.dialect.name == "postgresql" and Vector is not None
+
+
+def _vector_literal(vector: list[float]) -> str:
+    return "[" + ",".join(f"{value:.8f}" for value in vector) + "]"
+
+
 def retrieve(db: Session, query: str, k: int = 3) -> list[tuple[KnowledgeDoc, float]]:
     documents = db.query(KnowledgeDoc).all()
     if not documents:
         return []
-    if not documents[0].embedding:
+    if any(document.embedding is None or len(document.embedding) == 0 for document in documents):
         rebuild_index(db)
         documents = db.query(KnowledgeDoc).all()
     idf = build_idf(documents)
     query_vector = vectorize(query, idf)
-    scored = [(document, cosine(query_vector, document.embedding)) for document in documents]
+
+    if using_pgvector(db):
+        rows = db.execute(
+            text(
+                "SELECT id, 1 - (embedding <=> CAST(:qv AS vector)) AS score "
+                "FROM knowledge_docs ORDER BY embedding <=> CAST(:qv AS vector) LIMIT :k"
+            ),
+            {"qv": _vector_literal(query_vector), "k": k},
+        ).all()
+        by_id = {document.id: document for document in documents}
+        return [(by_id[row.id], round(float(row.score), 4)) for row in rows if row.id in by_id]
+
+    scored = [(document, cosine(query_vector, list(document.embedding or []))) for document in documents]
     scored.sort(key=lambda item: item[1], reverse=True)
     return scored[:k]
 

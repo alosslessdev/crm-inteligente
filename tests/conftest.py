@@ -1,4 +1,8 @@
-"""Configura una base SQLite temporal y un motor sin modelo ANTES de importar la aplicación."""
+"""Configura una base SQLite temporal y un motor sin modelo ANTES de importar la aplicación.
+
+Las pruebas de infraestructura (`tests/test_infra.py`) se ejecutan con `CRM_INFRA=1` y usan
+PostgreSQL+pgvector y Redis reales; el resto corre aislado en SQLite y sin cola.
+"""
 import os
 import tempfile
 
@@ -7,6 +11,10 @@ os.environ["CRM_DB_PATH"] = os.path.join(_TMP, "test.db")
 os.environ["SECRET_KEY"] = "test-secret"
 os.environ["JEV_ENGINE"] = "heuristico"
 os.environ["OPENCODE_WORKDIR"] = os.path.join(_TMP, "opencode")
+if os.getenv("CRM_INFRA") != "1":
+    os.environ["QUEUE_BACKEND"] = "sync"
+    os.environ.pop("DATABASE_URL", None)
+    os.environ.pop("REDIS_URL", None)
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

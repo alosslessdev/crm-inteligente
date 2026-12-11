@@ -4,44 +4,61 @@ CRM de demostración para el proyecto semestral: centraliza mensajes de varios c
 clasifica cada mensaje con un modelo, los agentes ejecutan acciones con herramientas, los casos
 que no puede resolver pasan a un humano y las métricas de atención se muestran en dashboards.
 
-El motor por defecto es **opencode** (`opencode/deepseek-v4.1-flash-free`, sin credenciales).
-También acepta cualquier API compatible con OpenAI (Ollama, vLLM…) y un modo sin modelo para
-pruebas deterministas.
+- Inferencia: **opencode** por defecto (`opencode/deepseek-v4.1-flash-free`, sin credenciales),
+  cualquier API compatible con OpenAI (Ollama, vLLM…) o modo sin modelo para pruebas.
+- Vectores: **pgvector** en PostgreSQL (índice ivfflat, distancia coseno); JSON + coseno en
+  Python cuando se usa SQLite.
+- Colas: **Redis** para procesar los mensajes entrantes en un worker y para difundir las
+  respuestas entre procesos (pub/sub); sin Redis el procesamiento ocurre en el proceso de API.
 
-## Inicio rápido
+## Inicio rápido (SQLite, sin servicios externos)
 
 ```bash
 python -m pip install -r requirements.txt
 python -m uvicorn app.main:app --reload
 ```
 
-Abrir <http://127.0.0.1:8000>. La base SQLite se crea y se siembra sola en `data/crm.db`.
+Abrir <http://127.0.0.1:8000>. La base se crea y se siembra sola en `data/crm.db`.
 
-Usuarios demo (contraseña `demo1234`):
+## Inicio rápido (PostgreSQL + pgvector + Redis + worker)
 
-| Correo | Rol | Permisos |
-|---|---|---|
-| `admin@crm.demo` | admin | todo, incluido indexar documentos y crear usuarios |
-| `agente@crm.demo` | agente | bandeja, respuestas, contactos, dashboard |
-| `supervisor@crm.demo` | supervisor | igual que agente |
+```bash
+docker compose up --build          # postgres, redis, API y worker
+```
 
-La ventana de **Chat del cliente** es pública: no requiere sesión. Los mensajes de canales
-externos llegan por webhook y siguen el mismo pipeline.
+O con servicios locales:
+
+```bash
+export DATABASE_URL=postgresql+psycopg://postgres:crm@localhost:5432/crm
+export REDIS_URL=redis://localhost:6379/0
+export QUEUE_BACKEND=redis
+python -m uvicorn app.main:app --reload     # API
+python -m app.worker                        # worker de cola (otro proceso)
+```
+
+En modo cola, `POST /api/chat` y los webhooks devuelven `{"queued": true, "conversation_id": …}`;
+la respuesta llega al cliente por WebSocket (o por el canal externo) cuando el worker termina.
+`GET /api/health` informa el backend de cola y si pgvector está activo.
+
+> En Docker el motor por defecto es `JEV_ENGINE=openai`: opencode no está en la imagen. Define
+> `LLM_BASE_URL` (Ollama, OpenAI…) o instala opencode en la imagen si prefieres ese motor.
+
+Usuarios demo (contraseña `demo1234`): `admin@crm.demo` (admin), `agente@crm.demo` (agente),
+`supervisor@crm.demo` (supervisor). La ventana de **Chat del cliente** es pública.
 
 ## Flujo de un mensaje
 
 ```
 canal (web / whatsapp / email / instagram)
   → adaptador del canal + deduplicación por external_id
-  → JEV: intent, categoría, prioridad, tipo de solicitud, confianza, entidades, agente sugerido
-  → orquestador:
-       confianza baja, queja, cancelación, dato sensible, requiere autorización
-         o petición de humano → ticket + bandeja humana
-       resto → agente (ejecutor | soporte | ventas)
+  → cola Redis (o procesamiento directo si QUEUE_BACKEND=sync)
+  → worker: JEV clasifica (intención, categoría, prioridad, tipo de solicitud, confianza,
+            entidades, agente sugerido)
+  → orquestador: escalar a humano | elegir agente (ejecutor | soporte | ventas)
   → el agente elige una herramienta y la ejecuta:
        consultar_pedido · actualizar_contacto · crear_solicitud · consultar_solicitud
-       consultar_base_conocimiento (RAG) · registrar_oportunidad
-  → respuesta redactada y entregada por el canal (WebSocket en web)
+       consultar_base_conocimiento (RAG con pgvector) · registrar_oportunidad
+  → respuesta persistida, publicada en Redis y entregada por el canal
   → auditoría de cada paso
 ```
 
@@ -55,7 +72,7 @@ cliente por su canal y el ticket se cierra con CSAT.
 | Método | Ruta | Descripción |
 |---|---|---|
 | POST | `/api/auth/login` | Token firmado HMAC |
-| POST | `/api/chat` | Mensaje del chat web; devuelve `ws_ticket` |
+| POST | `/api/chat` | Mensaje del chat web; devuelve `ws_ticket` (y `queued` en modo cola) |
 | GET/POST | `/api/channels/{channel}/webhook` | Verificación y mensajes de canales externos |
 | GET | `/api/contacts`, `/api/contacts/{id}` | Directorio, historial, pedidos y solicitudes |
 | GET | `/api/conversations/{id}?ticket=…` | Historial (token de usuario o de invitado) |
@@ -63,7 +80,8 @@ cliente por su canal y el ticket se cierra con CSAT.
 | GET | `/api/analytics/summary` | KPIs y series para los gráficos |
 | GET/POST | `/api/knowledge` | Documentos RAG (POST solo admin) |
 | GET | `/api/audit` | Registro de decisiones, herramientas y envíos |
-| GET | `/api/health` | Estado del motor JEV y canales disponibles |
+| GET | `/api/health` | Motor JEV, canales, cola y estado de pgvector |
+| GET | `/api/queue/status` | Trabajos pendientes y fallidos |
 | WS | `/ws?ticket=…` | Respuestas en tiempo real |
 
 Documentación interactiva: <http://127.0.0.1:8000/docs>.
@@ -77,36 +95,40 @@ Documentación interactiva: <http://127.0.0.1:8000/docs>.
 | `email` / `gmail` | Notificación Pub/Sub de Gmail (o payload normalizado) | Gmail API si hay `GMAIL_TOKEN` |
 | otros | Payload normalizado `{"external_id","text","contact"}` | Sin envío; queda registrado |
 
-`GET /api/channels/whatsapp/webhook` responde el `hub.challenge` de verificación. Sin
-credenciales el CRM registra la conversación y marca el envío como omitido en la auditoría.
-
 ## Configuración
 
-Copiar `.env.example` a `.env` y exportar las variables necesarias.
+Copiar `.env.example` a `.env` y exportar las variables necesarias. Las relevantes:
 
-- `JEV_ENGINE`: `opencode` (por defecto), `openai` o `heuristico`.
-- `JEV_MODEL`: modelo de opencode, por defecto `opencode/deepseek-v4.1-flash-free`.
-- `JEV_TIMEOUT`: segundos por llamada al modelo (60 por defecto).
+- `DATABASE_URL`: PostgreSQL con pgvector; sin valor se usa SQLite.
+- `REDIS_URL`, `QUEUE_BACKEND` (`redis` | `sync`), `WORKER_MAX_ATTEMPTS`.
+- `VECTOR_DIM` (256): dimensión de los embeddings de la base de conocimiento.
+- `JEV_ENGINE` (`opencode` | `openai` | `heuristico`), `JEV_MODEL`, `JEV_TIMEOUT`.
 - `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`: motor alternativo compatible con OpenAI.
 - `ESCALATION_CONFIDENCE` (0.62) y `RAG_MIN_SCORE` (0.16).
 - `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_VERIFY_TOKEN`, `GMAIL_TOKEN`.
-- `CHANNEL_WEBHOOK_TOKEN`: si se define, exige la cabecera `X-Webhook-Token`.
-- `DATABASE_URL`: PostgreSQL en producción; la demo usa SQLite.
+- `CHANNEL_WEBHOOK_TOKEN`, `SECRET_KEY`.
 
 ## Pruebas
 
 ```bash
-python -m pytest -q                      # 17 pruebas, sin modelo (deterministas)
+python -m pytest -q                     # 17 pruebas deterministas (SQLite, sin cola ni modelo)
 JEV_INTEGRATION=1 python -m pytest -q -k opencode   # JEV real con opencode
+
+# Integración contra PostgreSQL+pgvector y Redis reales
+CRM_INFRA=1 \
+DATABASE_URL=postgresql+psycopg://postgres:crm@localhost:5432/crm_test \
+REDIS_URL=redis://localhost:6379/1 \
+QUEUE_BACKEND=redis \
+python -m pytest -q tests/test_infra.py
 ```
 
-Cubren clasificación y normalización de JEV, selección de herramientas por el modelo, creación de
-solicitudes, aislamiento de datos entre clientes, escalado y cierre con humano, idempotencia de
-webhooks, adaptadores de WhatsApp y Gmail, analítica, permisos y RAG.
+Las pruebas de infraestructura verifican la extensión `vector`, el tipo de columna, el índice
+ivfflat, la recuperación por similitud, el ciclo completo cola → worker → publicación en Redis,
+los reintentos del worker y la analítica sobre PostgreSQL.
 
-## Límites del MVP y ruta a producción
+## Límites del MVP
 
-La demo persiste en SQLite, ejecuta los agentes en el mismo proceso, usa un recuperador TF-IDF
-local y envía por los canales solo si hay credenciales. Para producción: PostgreSQL con
-`pgvector`, colas Redis para agentes lentos, workers separados con pub/sub para los WebSockets y
-credenciales reales de WhatsApp/Gmail. El detalle está en `docs/ARQUITECTURA.md`.
+Los embeddings son TF-IDF con hashing (deterministas, sin modelo de embeddings); los agentes y el
+worker corren en un solo proceso cada uno; el envío por canales externos requiere credenciales.
+Para producción quedan: un modelo de embeddings real, varios workers con despliegue horizontal
+(pub/sub ya está implementado), migración de datos y políticas de retención.

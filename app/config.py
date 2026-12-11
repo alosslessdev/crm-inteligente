@@ -31,6 +31,12 @@ class Settings:
 
         self.escalation_confidence = float(os.getenv("ESCALATION_CONFIDENCE", "0.62"))
         self.rag_min_score = float(os.getenv("RAG_MIN_SCORE", "0.16"))
+        self.vector_dim = int(os.getenv("VECTOR_DIM", "256"))
+
+        # Colas y eventos: Redis para procesar mensajes entrantes y difundir respuestas.
+        self.redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+        self.queue_backend = os.getenv("QUEUE_BACKEND", "redis").lower()  # redis|sync
+        self.worker_max_attempts = int(os.getenv("WORKER_MAX_ATTEMPTS", "3"))
         self.secret_key = os.getenv("SECRET_KEY", "cambiar-esta-clave-en-produccion")
         self.webhook_token = os.getenv("CHANNEL_WEBHOOK_TOKEN", "")
         self.token_ttl_hours = int(os.getenv("TOKEN_TTL_HOURS", "12"))

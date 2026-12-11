@@ -1,20 +1,80 @@
 services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-crm}
+      POSTGRES_DB: ${POSTGRES_DB:-crm}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${POSTGRES_DB:-crm}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   crm:
     build: .
     ports:
       - "8000:8000"
     environment:
+      - DATABASE_URL=postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-crm}@postgres:5432/${POSTGRES_DB:-crm}
+      - REDIS_URL=redis://redis:6379/0
+      - QUEUE_BACKEND=redis
       - SECRET_KEY=${SECRET_KEY:-cambiar-esta-clave-en-produccion}
-      - DATABASE_URL=${DATABASE_URL:-}
+      - JEV_ENGINE=${JEV_ENGINE:-openai}
+      - JEV_MODEL=${JEV_MODEL:-opencode/deepseek-v4.1-flash-free}
       - LLM_BASE_URL=${LLM_BASE_URL:-}
       - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_MODEL=${LLM_MODEL:-gpt-4o-mini}
       - ESCALATION_CONFIDENCE=${ESCALATION_CONFIDENCE:-0.62}
       - RAG_MIN_SCORE=${RAG_MIN_SCORE:-0.16}
+      - WHATSAPP_TOKEN=${WHATSAPP_TOKEN:-}
+      - WHATSAPP_PHONE_ID=${WHATSAPP_PHONE_ID:-}
+      - GMAIL_TOKEN=${GMAIL_TOKEN:-}
       - CHANNEL_WEBHOOK_TOKEN=${CHANNEL_WEBHOOK_TOKEN:-}
     volumes:
       - crm_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker"]
+    environment:
+      - DATABASE_URL=postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-crm}@postgres:5432/${POSTGRES_DB:-crm}
+      - REDIS_URL=redis://redis:6379/0
+      - QUEUE_BACKEND=redis
+      - SECRET_KEY=${SECRET_KEY:-cambiar-esta-clave-en-produccion}
+      - JEV_ENGINE=${JEV_ENGINE:-openai}
+      - JEV_MODEL=${JEV_MODEL:-opencode/deepseek-v4.1-flash-free}
+      - LLM_BASE_URL=${LLM_BASE_URL:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_MODEL=${LLM_MODEL:-gpt-4o-mini}
+    volumes:
+      - crm_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
   crm_data:
+  pg_data:
