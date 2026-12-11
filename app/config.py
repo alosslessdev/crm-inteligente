@@ -15,7 +15,15 @@ class Settings:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.database_url = os.getenv("DATABASE_URL", f"sqlite:///{self.db_path}")
 
-        # Inferencia: si no hay base_url, se usa el clasificador determinístico local.
+        # JEV: motor de inferencia del clasificador y de los agentes.
+        # opencode (por defecto) | openai (API compatible) | heuristico (sin modelo)
+        self.jev_engine = os.getenv("JEV_ENGINE", "opencode").lower()
+        self.jev_model = os.getenv("JEV_MODEL", "opencode/deepseek-v4.1-flash-free")
+        self.jev_timeout = float(os.getenv("JEV_TIMEOUT", "60"))
+        self.opencode_bin = os.getenv("OPENCODE_BIN", "opencode")
+        self.opencode_workdir = os.getenv("OPENCODE_WORKDIR", str(ROOT / "data" / "opencode"))
+
+        # Motor alternativo compatible con OpenAI (Ollama, vLLM, OpenAI…).
         self.llm_base_url = os.getenv("LLM_BASE_URL", "").rstrip("/")
         self.llm_api_key = os.getenv("LLM_API_KEY", "")
         self.llm_model = os.getenv("LLM_MODEL", "gpt-4o-mini")
@@ -27,9 +35,15 @@ class Settings:
         self.webhook_token = os.getenv("CHANNEL_WEBHOOK_TOKEN", "")
         self.token_ttl_hours = int(os.getenv("TOKEN_TTL_HOURS", "12"))
 
+        # Canales externos (opcionales): sin credenciales el envío se registra como omitido.
+        self.whatsapp_token = os.getenv("WHATSAPP_TOKEN", "")
+        self.whatsapp_phone_id = os.getenv("WHATSAPP_PHONE_ID", "")
+        self.whatsapp_verify_token = os.getenv("WHATSAPP_VERIFY_TOKEN", "crm-verify")
+        self.gmail_token = os.getenv("GMAIL_TOKEN", "")
+
     @property
-    def uses_llm(self) -> bool:
-        return bool(self.llm_base_url)
+    def uses_model(self) -> bool:
+        return self.jev_engine in {"opencode", "openai"}
 
 
 settings = Settings()

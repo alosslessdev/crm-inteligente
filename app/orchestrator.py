@@ -1,20 +1,14 @@
-"""Orquestador: clasifica, decide agente o intervención humana y persiste el resultado."""
+"""Orquestador: clasifica con JEV, decide agente o intervención humana y entrega la respuesta."""
 from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from . import agents
-from .config import settings
+from . import agents, channels
 from .db import ActionLog, Contact, Conversation, Message, Ticket, now
-from .llm import classify
+from .jev import classify
 from .realtime import manager
 
-HUMAN_INTENTS = {"dato_sensible", "solicita_humano", "queja", "cancelacion"}
-AGENT_BY_INTENT = {
-    "consulta_pedido": "ejecutor",
-    "actualizar_contacto": "ejecutor",
-    "cotizacion": "ventas",
-}
+AGENT_NAMES = ("ejecutor", "soporte", "ventas")
 
 
 def open_conversation(db: Session, contact: Contact, channel: str) -> Conversation:
@@ -45,104 +39,113 @@ def open_ticket(db: Session, conversation: Conversation, reason: str) -> Ticket:
     return ticket
 
 
-def _log(db: Session, conversation: Conversation, agent: str, action: str, payload: dict, result: dict,
-         message_id: int | None = None) -> None:
+def _log(db: Session, conversation: Conversation, agent: str, action: str, payload: dict,
+         result: dict, message_id: int | None = None) -> None:
     db.add(ActionLog(
-        conversation_id=conversation.id,
-        message_id=message_id,
-        agent=agent,
-        action=action,
-        payload=payload,
-        result=result,
+        conversation_id=conversation.id, message_id=message_id, agent=agent,
+        action=action, payload=payload, result=result,
     ))
 
 
-def _outbound(db: Session, conversation: Conversation, text: str, channel: str, sender: str = "ia") -> Message:
+def _outbound(db: Session, conversation: Conversation, text: str, channel: str,
+              sender: str = "ia") -> Message:
     message = Message(
-        conversation_id=conversation.id,
-        direction="saliente",
-        sender=sender,
-        channel=channel,
-        text=text,
+        conversation_id=conversation.id, direction="saliente", sender=sender,
+        channel=channel, text=text,
     )
     db.add(message)
     db.flush()
     return message
 
 
-async def process_inbound(
-    db: Session,
-    contact: Contact,
-    text: str,
-    channel: str,
-    external_id: str | None = None,
-) -> dict:
+def _history(db: Session, conversation_id: int, limit: int = 6) -> list[dict]:
+    rows = (
+        db.query(Message).filter(Message.conversation_id == conversation_id)
+        .order_by(Message.id.desc()).limit(limit).all()
+    )
+    return [{"sender": row.sender, "text": row.text} for row in reversed(rows)]
+
+
+def _contact_payload(contact: Contact) -> dict:
+    return {"name": contact.name, "email": contact.email, "phone": contact.phone,
+            "whatsapp": contact.whatsapp}
+
+
+def _deliver(db: Session, conversation: Conversation, contact: Contact, message: Message) -> dict:
+    """Entrega la respuesta por el canal; el chat web se entrega por WebSocket."""
+    if conversation.channel == "web":
+        return {"enviado": True, "detalle": "entregado por WebSocket"}
+    delivery = channels.deliver(conversation.channel, _contact_payload(contact), message.text)
+    _log(db, conversation, "canal", "enviar_respuesta",
+         {"canal": conversation.channel, "mensaje_id": message.id},
+         {"enviado": delivery.sent, "detalle": delivery.detail}, message.id)
+    return {"enviado": delivery.sent, "detalle": delivery.detail}
+
+
+async def _publish(conversation: Conversation, message: Message, event_type: str,
+                   ticket_id: int | None = None) -> None:
+    payload = {
+        "type": event_type,
+        "conversation_id": conversation.id,
+        "reply": {"id": message.id, "text": message.text, "sender": message.sender},
+    }
+    if ticket_id is not None:
+        payload["ticket_id"] = ticket_id
+    await manager.publish(conversation.id, payload)
+
+
+async def process_inbound(db: Session, contact: Contact, text: str, channel: str,
+                          external_id: str | None = None) -> dict:
     """Procesa un mensaje entrante y devuelve el resultado de la atención."""
     if external_id and db.query(Message.id).filter(Message.external_id == external_id).first():
         return {"duplicate": True, "external_id": external_id}
 
-    classification = classify(text)
     conversation = open_conversation(db, contact, channel)
+    history = _history(db, conversation.id)
+    classification = classify(text, channel=channel, contact_name=contact.name, history=history)
 
     inbound = Message(
-        conversation_id=conversation.id,
-        external_id=external_id,
-        direction="entrante",
-        sender="cliente",
-        channel=channel,
-        text=text,
-        intent=classification["intent"],
-        category=classification["category"],
-        priority=classification["priority"],
-        confidence=classification["confidence"],
+        conversation_id=conversation.id, external_id=external_id, direction="entrante",
+        sender="cliente", channel=channel, text=text,
+        intent=classification["intent"], category=classification["category"],
+        priority=classification["priority"], confidence=classification["confidence"],
     )
     db.add(inbound)
     db.flush()
-    _log(db, conversation, "clasificador", "clasificar_mensaje", {"texto": text[:400]},
-         classification, inbound.id)
+    _log(db, conversation, "jev", "clasificar_mensaje", {"texto": text[:400]}, classification, inbound.id)
 
-    must_escalate = classification["escalate"] or classification["intent"] in HUMAN_INTENTS
-    route = "intervencion_humana" if must_escalate else AGENT_BY_INTENT.get(
-        classification["intent"], "soporte"
-    )
-
-    if must_escalate:
-        reply_text = (
-            "Entiendo tu situación. Un agente humano revisará el caso y te responderá en breve."
-        )
+    if classification["escalate"]:
         ticket = open_ticket(db, conversation, f"{classification['intent']}: {text[:180]}")
         conversation.status = "escalada"
         conversation.assigned_to = ticket.assignee_id
-        reply = _outbound(db, conversation, reply_text, channel)
+        reply = _outbound(
+            db, conversation,
+            "Entiendo tu situación. Un agente humano revisará el caso y te responderá en breve.",
+            channel,
+        )
         _log(db, conversation, "orquestador", "derivar_a_humano",
-             {"intencion": classification["intent"], "confianza": classification["confidence"]},
+             {"intencion": classification["intent"], "confianza": classification["confidence"],
+              "fuente": classification.get("source")},
              {"ticket_id": ticket.id, "motivo": classification["intent"]}, inbound.id)
         db.commit()
-        await manager.publish(conversation.id, {
-            "type": "escalado",
-            "ticket_id": ticket.id,
-            "conversation_id": conversation.id,
-            "reply": {"id": reply.id, "text": reply.text, "sender": "ia"},
-        })
+        delivery = _deliver(db, conversation, contact, reply)
+        db.commit()
+        await _publish(conversation, reply, "escalado", ticket.id)
         return {
-            "duplicate": False,
-            "conversation_id": conversation.id,
+            "duplicate": False, "conversation_id": conversation.id,
             "message_id": inbound.id, "reply_id": reply.id,
-            "classification": classification,
-            "route": route,
-            "escalated": True,
-            "ticket_id": ticket.id,
-            "reply": reply.text,
+            "classification": classification, "route": "intervencion_humana",
+            "escalated": True, "ticket_id": ticket.id, "reply": reply.text, "delivery": delivery,
         }
 
-    if route == "ejecutor":
-        result = agents.run_executor(db, conversation, text, classification["intent"])
-    elif route == "ventas":
-        result = agents.run_sales(db, conversation, text)
-    else:
-        result = agents.run_support(db, conversation, text, classification["category"])
-
-    _log(db, conversation, result.agent, result.action, result.payload, result.result, inbound.id)
+    agent = classification.get("agente_sugerido")
+    if agent not in AGENT_NAMES:
+        agent = "soporte"
+    result = agents.run_agent(db, conversation, text, classification, agent, history)
+    for step in result.steps:
+        _log(db, conversation, result.agent, step.get("paso", "paso"),
+             {key: value for key, value in step.items() if key not in {"paso", "resultado"}},
+             step.get("resultado", {}), inbound.id)
 
     if result.escalate:
         ticket = open_ticket(db, conversation, f"{result.agent}: {result.escalation_reason}")
@@ -150,38 +153,28 @@ async def process_inbound(
         conversation.assigned_to = ticket.assignee_id
         reply = _outbound(db, conversation, result.text, channel)
         db.commit()
-        await manager.publish(conversation.id, {
-            "type": "escalado",
-            "ticket_id": ticket.id,
-            "conversation_id": conversation.id,
-            "reply": {"id": reply.id, "text": reply.text, "sender": "ia"},
-        })
+        delivery = _deliver(db, conversation, contact, reply)
+        db.commit()
+        await _publish(conversation, reply, "escalado", ticket.id)
         return {
-            "duplicate": False,
-            "conversation_id": conversation.id,
+            "duplicate": False, "conversation_id": conversation.id,
             "message_id": inbound.id, "reply_id": reply.id,
-            "classification": classification,
-            "route": "intervencion_humana",
-            "escalated": True,
-            "ticket_id": ticket.id,
-            "reply": reply.text,
+            "classification": classification, "route": "intervencion_humana",
+            "escalated": True, "ticket_id": ticket.id, "reply": reply.text,
+            "steps": result.steps, "delivery": delivery,
         }
 
     conversation.status = "abierta"
     conversation.updated_at = now()
     reply = _outbound(db, conversation, result.text, channel)
     db.commit()
-    await manager.publish(conversation.id, {
-        "type": "mensaje",
-        "conversation_id": conversation.id,
-        "reply": {"id": reply.id, "text": reply.text, "sender": "ia"},
-    })
+    delivery = _deliver(db, conversation, contact, reply)
+    db.commit()
+    await _publish(conversation, reply, "mensaje")
     return {
-        "duplicate": False,
-        "conversation_id": conversation.id,
-            "message_id": inbound.id, "reply_id": reply.id,
-        "classification": classification,
-        "route": route,
-        "escalated": False,
-        "reply": reply.text,
+        "duplicate": False, "conversation_id": conversation.id,
+        "message_id": inbound.id, "reply_id": reply.id,
+        "classification": classification, "route": agent, "agent": result.agent,
+        "action": result.action, "escalated": False, "reply": reply.text,
+        "steps": result.steps, "delivery": delivery,
     }

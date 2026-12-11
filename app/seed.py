@@ -6,8 +6,8 @@ from datetime import timedelta
 from sqlalchemy.orm import Session
 
 from . import rag
-from .db import ActionLog, Contact, Conversation, KnowledgeDoc, Message, Order, SessionLocal, Ticket, User, now, init_db
-from .llm import heuristic_classify
+from .db import ActionLog, Contact, Conversation, KnowledgeDoc, Message, Order, SessionLocal, Solicitud, Ticket, User, now, init_db
+from .jev import heuristic_classify
 from .security import hash_password
 
 DEMO_PASSWORD = "demo1234"
@@ -110,6 +110,14 @@ def seed_if_empty(db: Session | None = None) -> bool:
         for code, contact_index, product, status, total in ORDERS:
             db.add(Order(code=code, contact_id=contacts[contact_index].id,
                          product=product, status=status, total=total))
+        db.flush()
+
+        db.add(Solicitud(contact_id=contacts[0].id, tipo="devolucion",
+                         descripcion="Solicita devolver la lámpara por daño en el empaque.",
+                         estado="en_revision"))
+        db.add(Solicitud(contact_id=contacts[1].id, tipo="cambio",
+                         descripcion="Requiere cambiar una pieza del kit de herramientas.",
+                         estado="recibida"))
         db.flush()
 
         base = now()

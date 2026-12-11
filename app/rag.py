@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import KnowledgeDoc
-from .llm import normalize
+from .jev import normalize
 
 DIM = 256
 TOKEN_RE = re.compile(r"[a-z0-9áéíóúñ]+")

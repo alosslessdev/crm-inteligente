@@ -190,7 +190,10 @@ async function sendChat() {
     } });
     state.conversationId = result.conversation_id;
     if (result.ws_ticket) connectWS(result.ws_ticket);
-    $('chat-state').textContent = result.escalated ? 'Escalado a humano' : `Atendido por ${result.route}`;
+    const intent = result.classification?.intent || 'sin clasificar';
+    $('chat-state').textContent = result.escalated
+      ? `JEV: ${intent} → humano`
+      : `JEV: ${intent} → ${result.route}`;
     if (result.reply) addBubble(result.reply, 'ai', result.reply_id);
   } catch (e) { addBubble(`Error: ${e.message}`, 'ai'); }
 }
@@ -231,7 +234,10 @@ function init() {
     try { await api('/api/knowledge', { method: 'POST', body }); $('knowledge-result').textContent = 'Documento indexado.'; e.target.reset(); await loadKnowledge(); }
     catch (err) { $('knowledge-result').textContent = err.message; }
   };
-  api('/api/health').then((h) => $('mode').textContent = `Clasificador: ${h.modo_clasificador}`).catch(() => {});
+  api('/api/health').then((h) => {
+    const jev = h.jev || {};
+    $('mode').textContent = `JEV: ${jev.motor || '?'} · ${jev.modelo || 'sin modelo'}${jev.disponible === false ? ' (no disponible)' : ''}`;
+  }).catch(() => {});
   const saved = localStorage.getItem('crm-token');
   if (saved) {
     state.token = saved;

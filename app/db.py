@@ -127,6 +127,18 @@ class Opportunity(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
+class Solicitud(Base):
+    """Solicitud gestionada por un agente ejecutor (devolución, cambio, reclamo, etc.)."""
+    __tablename__ = "solicitudes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id"), index=True)
+    conversation_id: Mapped[int | None] = mapped_column(ForeignKey("conversations.id"), nullable=True)
+    tipo: Mapped[str] = mapped_column(String(60))
+    descripcion: Mapped[str] = mapped_column(Text)
+    estado: Mapped[str] = mapped_column(String(40), default="recibida")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
 _is_sqlite = settings.database_url.startswith("sqlite")
 _engine_kwargs = {"connect_args": {"check_same_thread": False}} if _is_sqlite else {}
 engine = create_engine(settings.database_url, **_engine_kwargs)

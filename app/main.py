@@ -5,15 +5,16 @@ from contextlib import asynccontextmanager
 import json
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from . import analytics, rag
+from . import analytics, channels, rag
 from .config import settings
-from .db import ActionLog, Contact, Conversation, KnowledgeDoc, Message, Order, Ticket, User, get_db, now
+from .db import ActionLog, Contact, Conversation, KnowledgeDoc, Message, Order, Solicitud, Ticket, User, get_db, now
+from .llm_provider import engine_status
 from .orchestrator import process_inbound
 from .realtime import manager
 from .seed import initialize
@@ -53,12 +54,6 @@ class ChatIn(BaseModel):
     email: str = ""
     channel: str = "web"
     conversation_id: int | None = None
-
-
-class ChannelMessageIn(BaseModel):
-    external_id: str
-    text: str
-    contact: dict[str, Any] = Field(default_factory=dict)
 
 
 class ReplyIn(BaseModel):
@@ -105,23 +100,55 @@ def conversation_public(conversation: Conversation) -> dict:
 
 
 def find_or_create_contact(db: Session, payload: dict) -> Contact:
+    """Identifica al cliente por correo, WhatsApp o teléfono; si no existe, lo crea."""
     email = str(payload.get("email") or "").strip().lower()
-    contact = db.query(Contact).filter(Contact.email == email).first() if email else None
+    whatsapp = str(payload.get("whatsapp") or "").strip()
+    phone = str(payload.get("phone") or "").strip()
+    channel = str(payload.get("channel") or "web")
+
+    contact = None
+    if email:
+        contact = db.query(Contact).filter(Contact.email == email).first()
+    if contact is None and whatsapp:
+        contact = db.query(Contact).filter(Contact.whatsapp == whatsapp).first()
+    if contact is None and phone:
+        contact = db.query(Contact).filter(Contact.phone == phone).first()
+
     if contact is None:
         contact = Contact(
             name=str(payload.get("name") or "Cliente"),
-            email=email,
-            phone=str(payload.get("phone") or ""),
-            whatsapp=str(payload.get("whatsapp") or ""),
-            channels=[str(payload.get("channel") or "web")],
-            tags=["contacto-nuevo"],
+            email=email, phone=phone, whatsapp=whatsapp,
+            channels=[channel], tags=["contacto-nuevo"],
         )
         db.add(contact)
         db.flush()
-    elif payload.get("whatsapp") and not contact.whatsapp:
-        contact.whatsapp = str(payload["whatsapp"])
-        db.flush()
+        return contact
+
+    if email and not contact.email:
+        contact.email = email
+    if whatsapp and not contact.whatsapp:
+        contact.whatsapp = whatsapp
+    if phone and not contact.phone:
+        contact.phone = phone
+    if channel not in (contact.channels or []):
+        contact.channels = [*(contact.channels or []), channel]
+    db.flush()
     return contact
+
+
+def _deliver_human(db: Session, conversation: Conversation, message: Message) -> dict:
+    """Entrega la respuesta de un humano por el canal; el chat web se entrega por WebSocket."""
+    if conversation.channel == "web":
+        return {"enviado": True, "detalle": "entregado por WebSocket"}
+    contact = conversation.contact
+    delivery = channels.deliver(conversation.channel, {
+        "name": contact.name, "email": contact.email,
+        "phone": contact.phone, "whatsapp": contact.whatsapp,
+    }, message.text)
+    db.add(ActionLog(conversation_id=conversation.id, message_id=message.id, agent="canal",
+                     action="enviar_respuesta", payload={"canal": conversation.channel},
+                     result={"enviado": delivery.sent, "detalle": delivery.detail}))
+    return {"enviado": delivery.sent, "detalle": delivery.detail}
 
 
 def conversation_access(conversation_id: int, ticket: str | None = None,
@@ -145,7 +172,7 @@ def index() -> FileResponse:
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok", "modo_clasificador": "llm" if settings.uses_llm else "heuristico"}
+    return {"status": "ok", "jev": engine_status(), "canales": sorted(channels.ADAPTERS)}
 
 
 @app.post("/api/auth/login")
@@ -197,21 +224,34 @@ async def chat(payload: ChatIn, db: Session = Depends(get_db)) -> dict:
     return result
 
 
+@app.get("/api/channels/{channel}/webhook")
+def verify_channel_webhook(channel: str, request: Request) -> PlainTextResponse:
+    """Verificación de webhook del proveedor (p. ej. hub.challenge de WhatsApp)."""
+    challenge = channels.get_adapter(channel).verify(dict(request.query_params))
+    if challenge is None:
+        raise HTTPException(status_code=403, detail="Verificación de webhook rechazada")
+    return PlainTextResponse(challenge)
+
+
 @app.post("/api/channels/{channel}/webhook")
 async def channel_webhook(
     channel: str,
-    payload: ChannelMessageIn,
+    payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db),
     x_webhook_token: str | None = Header(default=None, alias="X-Webhook-Token"),
 ) -> dict:
+    """Recibe mensajes de un canal externo. El adaptador normaliza el payload del proveedor."""
     if settings.webhook_token and x_webhook_token != settings.webhook_token:
         raise HTTPException(status_code=401, detail="Token de canal inválido")
-    if not payload.external_id or not payload.text.strip():
-        raise HTTPException(status_code=400, detail="external_id y text son obligatorios")
-    contact_payload = dict(payload.contact)
-    contact_payload.setdefault("channel", channel)
-    contact = find_or_create_contact(db, contact_payload)
-    return await process_inbound(db, contact, payload.text.strip(), channel, payload.external_id)
+    adapter = channels.get_adapter(channel)
+    inbound_messages = adapter.parse(payload)
+    resultados: list[dict] = []
+    for item in inbound_messages:
+        contact_payload = dict(item.contact)
+        contact_payload.setdefault("channel", channel)
+        contact = find_or_create_contact(db, contact_payload)
+        resultados.append(await process_inbound(db, contact, item.text, channel, item.external_id))
+    return {"proveedor": adapter.provider, "total": len(resultados), "resultados": resultados}
 
 
 @app.post("/api/conversations/{conversation_id}/rating")
@@ -272,6 +312,11 @@ def get_contact(contact_id: int, db: Session = Depends(get_db),
         "orders": [{
             "code": o.code, "product": o.product, "status": o.status, "total": o.total
         } for o in db.query(Order).filter_by(contact_id=contact_id).all()],
+        "solicitudes": [{
+            "id": s.id, "tipo": s.tipo, "descripcion": s.descripcion, "estado": s.estado,
+            "created_at": s.created_at.isoformat(),
+        } for s in db.query(Solicitud).filter_by(contact_id=contact_id)
+            .order_by(Solicitud.id.desc()).all()],
     }
 
 
@@ -353,11 +398,13 @@ async def reply_ticket(ticket_id: int, payload: ReplyIn, db: Session = Depends(g
                      agent="humano", action="responder_ticket",
                      payload={"texto": payload.text}, result={"ticket_id": ticket.id, "usuario": user.email}))
     db.commit()
+    delivery = _deliver_human(db, conversation, message)
+    db.commit()
     await manager.publish(conversation.id, {
         "type": "mensaje", "conversation_id": conversation.id,
         "reply": {"id": message.id, "text": message.text, "sender": "humano"},
     })
-    return {"ok": True, "message_id": message.id}
+    return {"ok": True, "message_id": message.id, "delivery": delivery}
 
 
 @app.post("/api/tickets/{ticket_id}/resolve")
@@ -375,12 +422,21 @@ async def resolve_ticket(ticket_id: int, payload: ResolveIn, db: Session = Depen
     db.add(ActionLog(conversation_id=ticket.conversation_id, agent="humano",
                      action="resolver_ticket", payload={},
                      result={"ticket_id": ticket.id, "usuario": user.email}))
+    closing = Message(
+        conversation_id=ticket.conversation_id, direction="saliente", sender="humano",
+        channel=ticket.conversation.channel,
+        text="Tu caso fue marcado como resuelto. ¡Gracias por contactarnos!",
+    )
+    db.add(closing)
+    db.flush()
+    db.commit()
+    delivery = _deliver_human(db, ticket.conversation, closing)
     db.commit()
     await manager.publish(ticket.conversation_id, {
         "type": "resuelto", "conversation_id": ticket.conversation_id,
-        "reply": {"text": "Tu caso fue marcado como resuelto. ¡Gracias por contactarnos!", "sender": "humano"},
+        "reply": {"id": closing.id, "text": closing.text, "sender": "humano"},
     })
-    return {"ok": True, "status": "resuelto"}
+    return {"ok": True, "status": "resuelto", "delivery": delivery}
 
 
 # ---------- Analítica, conocimiento y auditoría ----------

@@ -1,13 +1,35 @@
-"""Pruebas de los flujos visibles para el usuario del CRM."""
+"""Pruebas de los flujos visibles para el usuario del CRM.
+
+Por defecto corren sin modelo (`JEV_ENGINE=heuristico`) para ser deterministas; las rutas de
+inferencia se prueban con un modelo simulado y, opcionalmente, con opencode real.
+"""
+import base64
+import json
+import os
+
+import pytest
 from fastapi.testclient import TestClient
 
-from app import rag
-from app.db import Message, SessionLocal
-from app.llm import heuristic_classify
+from app import agents, channels, jev
+from app.config import settings
+from app.db import Contact, Message, SessionLocal, Solicitud
+from app.jev import escalation_policy, heuristic_classify
+from app.llm_provider import InferenceError, extract_json
+
+
+def _model(monkeypatch, jev_payload: dict, tool_payload: dict | None = None) -> None:
+    """Activa el motor opencode con respuestas simuladas."""
+    monkeypatch.setattr(settings, "jev_engine", "opencode")
+    monkeypatch.setattr(jev, "complete_json", lambda system, user: jev_payload)
+    if tool_payload is not None:
+        monkeypatch.setattr(agents, "complete_json", lambda system, user: tool_payload)
 
 
 def test_login_and_health(client: TestClient):
-    assert client.get("/api/health").json()["status"] == "ok"
+    health = client.get("/api/health").json()
+    assert health["status"] == "ok"
+    assert health["jev"]["motor"] == "heuristico"
+    assert "whatsapp" in health["canales"]
     response = client.post("/api/auth/login", json={"email": "admin@crm.demo", "password": "demo1234"})
     assert response.status_code == 200
     assert response.json()["user"]["role"] == "admin"
@@ -15,16 +37,61 @@ def test_login_and_health(client: TestClient):
     assert bad.status_code == 401
 
 
-def test_classifier_rules():
+def test_heuristic_fallback_rules():
     assert heuristic_classify("¿Dónde está mi pedido PED-1042?")["intent"] == "consulta_pedido"
-    queja = heuristic_classify("Estoy muy disgustado, quiero una queja urgente")
-    assert queja["escalate"] is True and queja["priority"] == "alta"
     assert heuristic_classify("Compartir mi contraseña es 1234")["intent"] == "dato_sensible"
     assert heuristic_classify("hola")["intent"] == "saludo"
-    assert heuristic_classify("hablar con un agente humano")["escalate"] is True
+    assert escalation_policy(heuristic_classify("Estoy muy disgustado, quiero una queja urgente")) is True
+    assert escalation_policy(heuristic_classify("hablar con un agente humano")) is True
 
 
-def test_sales_agent_answers_and_logs(client: TestClient):
+def test_jev_uses_model_output(monkeypatch):
+    _model(monkeypatch, {
+        "intent": "cotizacion", "category": "ventas", "priority": "media",
+        "tipo_solicitud": "venta", "confidence": 0.91, "agente_sugerido": "ventas",
+        "requiere_autorizacion": False, "entidades": {"producto": "plan Pro"},
+        "razon": "pregunta de precio",
+    })
+    result = jev.classify("¿Cuánto cuesta el plan Pro?")
+    assert result["source"] == "opencode"
+    assert result["intent"] == "cotizacion"
+    assert result["tipo_solicitud"] == "venta"
+    assert result["entidades"] == {"producto": "plan Pro"}
+    assert result["escalate"] is False
+
+
+def test_jev_normalizes_invalid_model_output(monkeypatch):
+    _model(monkeypatch, {"intent": "inventado", "category": "x", "priority": "urgentisimo",
+                         "confidence": 5, "entidades": {"secreto": "no"}})
+    result = jev.classify("texto ambiguo")
+    assert result["intent"] == "consulta_general"
+    assert result["category"] == "general"
+    assert result["priority"] == "media"
+    assert result["confidence"] == 1.0
+    assert result["entidades"] == {}
+    assert result["escalate"] is False
+
+
+def test_jev_falls_back_when_model_fails(monkeypatch):
+    monkeypatch.setattr(settings, "jev_engine", "opencode")
+
+    def boom(system: str, user: str) -> dict:
+        raise InferenceError("sin modelo")
+
+    monkeypatch.setattr(jev, "complete_json", boom)
+    result = jev.classify("Quiero hablar con un agente humano")
+    assert result["source"] == "fallback_heuristico"
+    assert result["escalate"] is True
+
+
+def test_extract_json_tolerates_noise():
+    assert extract_json('texto previo {"a": 1} texto posterior') == {"a": 1}
+    assert extract_json('```json\n{"a": {"b": "c"}}\n```') == {"a": {"b": "c"}}
+    with pytest.raises(InferenceError):
+        extract_json("sin json aquí")
+
+
+def test_sales_agent_registers_opportunity(client: TestClient):
     response = client.post("/api/chat", json={
         "text": "¿Cuánto cuesta el plan Pro?", "name": "Cliente Nuevo",
         "email": "ventas-nuevo@example.com", "channel": "web",
@@ -33,21 +100,74 @@ def test_sales_agent_answers_and_logs(client: TestClient):
     data = response.json()
     assert data["classification"]["intent"] == "cotizacion"
     assert data["route"] == "ventas"
+    assert data["action"] == "registrar_oportunidad"
     assert data["escalated"] is False
-    assert "plan" in data["reply"].lower()
     assert data["ws_ticket"]
 
 
 def test_executor_consults_order(client: TestClient):
-    response = client.post("/api/chat", json={
+    data = client.post("/api/chat", json={
         "text": "Mi pedido PED-1042 aún no llega",
         "email": "maria@lunastudio.mx", "channel": "whatsapp",
-    })
-    data = response.json()
+    }).json()
     assert data["route"] == "ejecutor"
+    assert data["action"] == "consultar_pedido"
     assert "PED-1042" in data["reply"]
     assert "En camino" in data["reply"]
     assert data["escalated"] is False
+
+
+def test_agent_selects_tool_with_model(client: TestClient, monkeypatch):
+    _model(
+        monkeypatch,
+        {"intent": "consulta_pedido", "category": "postventa", "priority": "media",
+         "tipo_solicitud": "seguimiento", "confidence": 0.9, "agente_sugerido": "ejecutor",
+         "entidades": {"codigo_pedido": "PED-1042"}},
+        {"herramienta": "consultar_pedido", "argumentos": {"codigo": "PED-1042"},
+         "razon": "consulta de estado"},
+    )
+    data = client.post("/api/chat", json={
+        "text": "¿Dónde está mi pedido PED-1042?", "email": "maria@lunastudio.mx", "channel": "web",
+    }).json()
+    assert data["action"] == "consultar_pedido"
+    assert "PED-1042" in data["reply"] and "En camino" in data["reply"]
+    assert data["steps"][0]["paso"] == "seleccion"
+    assert data["steps"][0]["fuente"] == "opencode"
+
+
+def test_agent_creates_request(client: TestClient, monkeypatch):
+    _model(
+        monkeypatch,
+        {"intent": "consulta_general", "category": "postventa", "priority": "media",
+         "tipo_solicitud": "accion", "confidence": 0.88, "agente_sugerido": "ejecutor"},
+        {"herramienta": "crear_solicitud",
+         "argumentos": {"tipo": "devolucion", "descripcion": "Producto dañado"},
+         "razon": "solicitud concreta"},
+    )
+    data = client.post("/api/chat", json={
+        "text": "Quiero devolver el producto porque llegó dañado",
+        "email": "ana@verdecafe.com", "channel": "web",
+    }).json()
+    assert data["action"] == "crear_solicitud"
+    assert "folio" in data["reply"]
+    with SessionLocal() as db:
+        assert db.query(Solicitud).filter(Solicitud.tipo == "devolucion").count() >= 1
+
+
+def test_agent_cannot_read_another_contact_order(client: TestClient, monkeypatch):
+    _model(
+        monkeypatch,
+        {"intent": "consulta_pedido", "category": "postventa", "priority": "media",
+         "tipo_solicitud": "seguimiento", "confidence": 0.95, "agente_sugerido": "ejecutor"},
+        {"herramienta": "consultar_pedido", "argumentos": {"codigo": "PED-1042"}},
+    )
+    data = client.post("/api/chat", json={
+        "text": "Dame el estado del pedido PED-1042", "email": "carlos@ferreterianorte.com",
+        "channel": "web",
+    }).json()
+    assert data["escalated"] is True
+    assert "PED-1042" not in data["reply"]
+    assert "humano" in data["reply"]
 
 
 def test_human_handoff_closes_the_loop(client: TestClient):
@@ -71,18 +191,53 @@ def test_human_handoff_closes_the_loop(client: TestClient):
 
     history = client.get(f"/api/conversations/{customer['conversation_id']}?ticket={customer['ws_ticket']}").json()
     assert any(m["sender"] == "humano" and m["text"] == "Procesamos tu baja." for m in history["messages"])
+    assert any("resuelto" in m["text"] for m in history["messages"])
     assert history["status"] == "cerrada"
 
 
-def test_webhook_is_idempotent(client: TestClient):
+def test_generic_webhook_is_idempotent(client: TestClient):
     payload = {"external_id": "webhook-demo-0001", "text": "Hola, necesito ayuda",
                "contact": {"name": "Canal WhatsApp", "email": "whatsapp-demo@example.com"}}
     first = client.post("/api/channels/whatsapp/webhook", json=payload).json()
     second = client.post("/api/channels/whatsapp/webhook", json=payload).json()
-    assert first["duplicate"] is False
-    assert second["duplicate"] is True
+    assert first["total"] == 1 and first["resultados"][0]["duplicate"] is False
+    assert second["resultados"][0]["duplicate"] is True
     with SessionLocal() as db:
         assert db.query(Message).filter(Message.external_id == payload["external_id"]).count() == 1
+
+
+def test_whatsapp_verification_and_payload(client: TestClient):
+    challenge = client.get("/api/channels/whatsapp/webhook", params={
+        "hub.mode": "subscribe", "hub.verify_token": "crm-verify", "hub.challenge": "12345"})
+    assert challenge.status_code == 200 and challenge.text == "12345"
+    rejected = client.get("/api/channels/whatsapp/webhook", params={
+        "hub.mode": "subscribe", "hub.verify_token": "incorrecto", "hub.challenge": "1"})
+    assert rejected.status_code == 403
+
+    payload = {"entry": [{"changes": [{"value": {
+        "contacts": [{"wa_id": "5215550001111", "profile": {"name": "Cliente WhatsApp"}}],
+        "messages": [{"id": "wamid.TEST1", "from": "5215550001111", "type": "text",
+                      "text": {"body": "Hola, necesito ayuda con mi pedido"}}],
+    }}]}]}
+    data = client.post("/api/channels/whatsapp/webhook", json=payload).json()
+    assert data["total"] == 1
+    result = data["resultados"][0]
+    assert result["duplicate"] is False
+    assert result["delivery"]["enviado"] is False
+    with SessionLocal() as db:
+        contact = db.query(Contact).filter(Contact.whatsapp == "5215550001111").first()
+        assert contact is not None
+        assert "whatsapp" in contact.channels
+
+
+def test_gmail_adapter_parses_notifications():
+    adapter = channels.GmailAdapter()
+    normalized = adapter.parse({"external_id": "msg-1", "text": "Hola",
+                                "contact": {"email": "a@b.com"}})
+    assert normalized[0].channel == "email" and normalized[0].external_id == "msg-1"
+    notification = base64.urlsafe_b64encode(
+        json.dumps({"emailAddress": "a@b.com", "historyId": "123"}).encode()).decode()
+    assert adapter.parse({"message": {"data": notification}}) == []
 
 
 def test_analytics_and_permissions(client: TestClient):
@@ -103,7 +258,17 @@ def test_analytics_and_permissions(client: TestClient):
 
 
 def test_retrieval_uses_knowledge_base(client: TestClient):
+    from app import rag
     with SessionLocal() as db:
         results = rag.retrieve(db, "¿cuánto cuesta el plan pro?", k=3)
         assert results
         assert any("precio" in doc.title.lower() or "planes" in doc.content.lower() for doc, _ in results)
+
+
+@pytest.mark.skipif(os.getenv("JEV_INTEGRATION") != "1", reason="requiere opencode disponible")
+def test_jev_with_opencode(monkeypatch):
+    monkeypatch.setattr(settings, "jev_engine", os.getenv("JEV_INTEGRATION_ENGINE", "opencode"))
+    result = jev.classify("¿Cuánto cuesta el plan Pro?", channel="web", contact_name="Prueba")
+    assert result["source"] in {"opencode", "openai"}
+    assert result["intent"] in jev.INTENTS
+    assert result["tipo_solicitud"] in jev.REQUEST_TYPES
