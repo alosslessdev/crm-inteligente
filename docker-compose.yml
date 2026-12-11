@@ -1,0 +1,20 @@
+services:
+  crm:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - SECRET_KEY=${SECRET_KEY:-cambiar-esta-clave-en-produccion}
+      - DATABASE_URL=${DATABASE_URL:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_MODEL=${LLM_MODEL:-gpt-4o-mini}
+      - ESCALATION_CONFIDENCE=${ESCALATION_CONFIDENCE:-0.62}
+      - RAG_MIN_SCORE=${RAG_MIN_SCORE:-0.16}
+      - CHANNEL_WEBHOOK_TOKEN=${CHANNEL_WEBHOOK_TOKEN:-}
+    volumes:
+      - crm_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  crm_data:
