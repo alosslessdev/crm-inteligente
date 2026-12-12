@@ -197,8 +197,20 @@ def test_evaluate_restaura_el_motor_original(monkeypatch):
     respuestas = {"hola": {"intent": "saludo", "confidence": 0.9, "agente_sugerido": "soporte"}}
     monkeypatch.setattr(jev, "complete_json", _fake_classifier(respuestas))
     original = evaluation.settings.jev_engine
+    original_explicit = evaluation.settings.agent_engine_explicit
     evaluate([_dataset_item("R-1", "hola", "saludo")], engine="opencode")
     assert evaluation.settings.jev_engine == original
+    assert evaluation.settings.agent_engine_explicit == original_explicit
+
+
+def test_el_motor_forzado_prevalece_sobre_agent_engine(monkeypatch):
+    """El motor que se fuerza debe ser el que usa JEV, aunque exista AGENT_ENGINE."""
+    respuestas = {"hola": {"intent": "saludo", "confidence": 0.9, "agente_sugerido": "soporte"}}
+    monkeypatch.setattr(jev, "complete_json", _fake_classifier(respuestas))
+    monkeypatch.setattr(evaluation.settings, "agent_engine_explicit", "openai")
+    report = evaluate([_dataset_item("R-2", "hola", "saludo")], engine="opencode")
+    assert report["fuente"]["motor"] == "opencode"
+    assert evaluation.settings.agent_engine == "openai"
 
 
 def test_evaluate_rechaza_motor_desconocido():

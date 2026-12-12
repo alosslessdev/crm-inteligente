@@ -26,8 +26,11 @@ def align_embeddings() -> dict:
         settings.vector_dim = target
     summary = ensure_schema(engine, recreate_vector=True, target_dim=target)
     if summary["aplicado"]:
-        with SessionLocal() as db:
-            rag.rebuild_index(db)
+        try:
+            with SessionLocal() as db:
+                rag.rebuild_index(db)
+        except Exception as exc:  # el CRM sigue funcionando; el RAG avisará en los logs
+            logger.error("no se pudieron recalcular los embeddings: %s", exc)
     return summary
 
 

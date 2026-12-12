@@ -19,9 +19,11 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.config import settings  # noqa: E402
 from app.evaluation import (  # noqa: E402
     DEFAULT_DATASET,
     ENGINES,
+    MODEL_ENGINES,
     evaluate,
     load_dataset,
     render_markdown,
@@ -49,6 +51,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=float,
         default=None,
         help="Umbral de confianza para el escalado (por defecto ESCALATION_CONFIDENCE)",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=None,
+        help="Segundos máximos por mensaje (por defecto JEV_TIMEOUT, 60 s)",
     )
     parser.add_argument(
         "--json",
@@ -82,6 +90,20 @@ def _print_summary(report: dict) -> None:
     print(f"Recall escalado        : {escalado.get('recall')}")
     print(f"F1 escalado            : {escalado.get('f1')}")
     print(f"Tasa de escalado       : {escalado.get('tasa_escalado')}")
+
+    detalle = fuente.get("detalle_source") or {}
+    respaldo = detalle.get("fallback_heuristico", 0)
+    motor = str(fuente.get("motor", ""))
+    if respaldo and motor in MODEL_ENGINES:
+        total = report.get("total", 0)
+        print()
+        if respaldo == total:
+            print(f"AVISO: el motor {motor} no respondió; los {total} casos se evaluaron con "
+                  "el respaldo heurístico de JEV.")
+            print("       Las métricas describen al clasificador determinista, no al modelo.")
+        else:
+            print(f"AVISO: {respaldo} de {total} casos se evaluaron con el respaldo heurístico "
+                  "porque el modelo no respondió.")
 
     print("\nMétricas por intención")
     print(f"{'intención':<22}{'sop':>5}{'prec':>9}{'rec':>9}{'f1':>9}")
@@ -129,11 +151,19 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr, flush=True)
 
     print(f"Evaluando {len(dataset)} casos con el motor {args.engine or 'configurado'}...", file=sys.stderr)
+    original_timeout = settings.jev_timeout
+    original_clef_timeout = settings.clef_timeout
+    if args.timeout is not None:
+        settings.jev_timeout = float(args.timeout)
+        settings.clef_timeout = float(args.timeout)
     try:
         report = evaluate(dataset, engine=args.engine, threshold=args.threshold, progreso=progreso)
     except Exception as exc:
         print(f"Error: la evaluación falló -> {exc}", file=sys.stderr)
         return 1
+    finally:
+        settings.jev_timeout = original_timeout
+        settings.clef_timeout = original_clef_timeout
 
     _print_summary(report)
 

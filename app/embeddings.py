@@ -42,6 +42,7 @@ class Embeddings:
     """Proveedor de embeddings con estado (el respaldo hash necesita el IDF del corpus)."""
 
     def __init__(self) -> None:
+        self._detected_model = ""
         self.backend = self._resolve_backend()
         self.idf: dict[str, float] = {}
         self._dimension: int | None = settings.vector_dim if self.backend == "hash" else None
@@ -51,14 +52,28 @@ class Embeddings:
         configured = settings.embeddings_backend
         if configured in {"ollama", "openai", "hash"}:
             return configured
+        model = self._detect_ollama_embedding()
+        if model:
+            self._detected_model = model
+            return "ollama"
         if settings.llm_base_url:
             return "openai"
+        return "hash"
+
+    def _detect_ollama_embedding(self) -> str:
+        """Busca en Ollama un modelo de embeddings disponible (nomic-embed-text, etc.)."""
         base = (settings.embeddings_base_url or "http://localhost:11434").rstrip("/")
         try:
-            httpx.get(f"{base}/api/tags", timeout=1.5).raise_for_status()
-            return "ollama"
+            response = httpx.get(f"{base}/api/tags", timeout=1.5)
+            response.raise_for_status()
+            models = response.json().get("models", []) or []
         except Exception:
-            return "hash"
+            return ""
+        for model in models:
+            name = str(model.get("name") or model.get("model") or "")
+            if "embed" in name.lower():
+                return name
+        return ""
 
     @property
     def dimension(self) -> int:
@@ -109,7 +124,7 @@ class Embeddings:
 
     def _ollama(self, texts: list[str]) -> list[list[float]]:
         base = (settings.embeddings_base_url or "http://localhost:11434").rstrip("/")
-        model = settings.embeddings_model or "nomic-embed-text"
+        model = settings.embeddings_model or self._detected_model or "nomic-embed-text"
         timeout = settings.embeddings_timeout
         try:
             response = httpx.post(f"{base}/api/embed", json={"model": model, "input": texts},

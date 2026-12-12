@@ -116,25 +116,60 @@ def _probabilities(answer: dict) -> dict[str, float]:
     return {str(key): float(value) for key, value in raw.items() if isinstance(value, (int, float))}
 
 
+def _legend_labels(legend) -> dict[str, str]:
+    """La leyenda puede venir como lista o como diccionario {índice: etiqueta}."""
+    if isinstance(legend, dict):
+        return {str(key): str(value) for key, value in legend.items()}
+    if isinstance(legend, list):
+        return {str(index): str(value) for index, value in enumerate(legend)}
+    return {}
+
+
+def _nearest_legend(labels: dict[str, str], score: float) -> str | None:
+    best_key, best_distance = None, None
+    for key, label in labels.items():
+        try:
+            distance = abs(float(key) - score)
+        except ValueError:
+            continue
+        if best_distance is None or distance < best_distance:
+            best_key, best_distance = key, distance
+    return labels.get(best_key) if best_key is not None else None
+
+
 def _choice(answer: dict, valid: tuple[str, ...] | list[str], default: str) -> tuple[str, float]:
     """Devuelve (opción elegida, confianza) de una respuesta de tipo `choice` o `score`."""
     if not isinstance(answer, dict):
         return default, 0.0
-    value = answer.get("choice") or answer.get("score")
-    if isinstance(value, int) and not isinstance(value, bool):
-        legend = answer.get("legend") or []
-        if 0 <= value < len(legend):
-            value = legend[value]
-    if value is None and answer.get("probabilities"):
-        probabilities = _probabilities(answer)
-        value = max(probabilities, key=probabilities.get) if probabilities else None
+    labels = _legend_labels(answer.get("legend"))
+    probabilities = _probabilities(answer)
+
+    value = answer.get("choice")
+    if value is None:
+        score = answer.get("score")
+        if isinstance(score, bool):
+            value = None
+        elif isinstance(score, (int, float)):
+            # El servidor devuelve un score continuo sobre la escala de la leyenda.
+            value = labels.get(str(int(round(float(score))))) or _nearest_legend(labels, float(score))
+        elif isinstance(score, str):
+            value = score
+    if value is None and probabilities:
+        best_key = max(probabilities, key=probabilities.get)
+        value = labels.get(best_key, best_key)
+
     chosen = str(value) if value is not None else default
     if chosen not in valid:
         chosen = default
     confidence = answer.get("confidence")
-    if not isinstance(confidence, (int, float)):
-        probabilities = _probabilities(answer)
-        confidence = probabilities.get(chosen, 0.0) if probabilities else 0.0
+    if not isinstance(confidence, (int, float)) or isinstance(confidence, bool):
+        confidence = probabilities.get(chosen)
+        if confidence is None:
+            for key, label in labels.items():
+                if label == chosen:
+                    confidence = probabilities.get(key)
+                    break
+        confidence = confidence or 0.0
     return chosen, round(float(confidence), 4)
 
 

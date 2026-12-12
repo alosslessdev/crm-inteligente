@@ -26,7 +26,8 @@ class Settings:
         # Servidor Jev/SystemOne (Cloudflare Clef / Clef-Flash o compatible).
         self.clef_base_url = os.getenv("CLEF_BASE_URL", "http://127.0.0.1:8081/v1/systemone")
         self.clef_model = os.getenv("CLEF_MODEL", "clef-flash")
-        self.clef_timeout = float(os.getenv("CLEF_TIMEOUT", "60"))
+        # En CPU una decisión de Clef-Flash tarda 30-50 s; con GPU, pocos segundos.
+        self.clef_timeout = float(os.getenv("CLEF_TIMEOUT", "180"))
 
         # Motor de los agentes ejecutores. Si no se define, se usa el mismo que JEV.
         # Útil cuando JEV clasifica con un modelo de decisiones (clef) y los agentes

@@ -32,6 +32,8 @@ OPTIONAL_FIELDS = ("canal", "notas", "nombre")
 
 #: Motores de inferencia admitidos por el evaluador.
 ENGINES = ("opencode", "openai", "clef", "heuristico")
+#: Motores que invocan un modelo; si fallan, JEV cae al respaldo heurístico.
+MODEL_ENGINES = ("opencode", "openai", "clef")
 
 #: Barrido de umbrales de confianza para el escalado.
 THRESHOLD_MIN = 0.40
@@ -69,16 +71,23 @@ def _binary_metrics(tp: int, fp: int, fn: int) -> dict[str, float]:
 
 @contextmanager
 def _engine_context(engine: str | None) -> Iterator[str]:
-    """Fuerza el motor de inferencia y restaura el valor original al salir."""
+    """Fuerza el motor de inferencia y restaura el valor original al salir.
+
+    Se anula también `agent_engine_explicit` para que el motor forzado sea el
+    que realmente usa JEV, aunque el entorno defina `AGENT_ENGINE`.
+    """
     original = settings.jev_engine
+    original_explicit = settings.agent_engine_explicit
     if engine is not None:
         if engine not in ENGINES:
             raise ValueError(f"motor de inferencia desconocido: {engine!r} (válidos: {', '.join(ENGINES)})")
         settings.jev_engine = engine
+        settings.agent_engine_explicit = ""
     try:
         yield settings.jev_engine
     finally:
         settings.jev_engine = original
+        settings.agent_engine_explicit = original_explicit
 
 
 @contextmanager

@@ -8,6 +8,7 @@ Motores:
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -93,18 +94,37 @@ def _opencode_complete(system: str, user: str) -> str:
     return "\n".join(chunks)
 
 
+def _is_ollama(base: str) -> bool:
+    """Detecta Ollama: sus modelos de razonamiento (qwen3) devuelven el texto en `reasoning`."""
+    if not base:
+        return False
+    override = os.getenv("LLM_THINK")
+    if override is not None:
+        return override.strip().lower() in {"0", "false", "no"}
+    try:
+        response = httpx.get(f"{base.rsplit('/v1', 1)[0]}/api/tags", timeout=1.5)
+        return response.status_code == 200
+    except Exception:
+        return False
+
+
 def _openai_complete(system: str, user: str) -> str:
     if not settings.llm_base_url:
         raise InferenceError("LLM_BASE_URL no configurado")
+    body: dict = {
+        "model": settings.llm_model,
+        "temperature": 0,
+        "response_format": {"type": "json_object"},
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+    }
+    if _is_ollama(settings.llm_base_url):
+        # En Ollama los modelos de razonamiento se activan con "think": false para que la
+        # respuesta llegue en `content` y no en `reasoning`.
+        body["think"] = False
     response = httpx.post(
         f"{settings.llm_base_url}/chat/completions",
         headers={"Authorization": f"Bearer {settings.llm_api_key}", "Content-Type": "application/json"},
-        json={
-            "model": settings.llm_model,
-            "temperature": 0,
-            "response_format": {"type": "json_object"},
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        },
+        json=body,
         timeout=settings.llm_timeout,
     )
     response.raise_for_status()

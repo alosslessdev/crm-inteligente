@@ -80,6 +80,29 @@ def test_classify_reads_score_legend_index(monkeypatch):
     assert result["priority"] == "alta"
 
 
+def test_classify_reads_continuous_score_with_dict_legend(monkeypatch):
+    """Formato real del servidor Clef: score continuo y leyenda como diccionario."""
+    answers = dict(ANSWERS)
+    answers["priority"] = {"type": "score", "score": 1.8643422406953964,
+                           "legend": {"0": "baja", "1": "media", "2": "alta"},
+                           "probabilities": {"0": 0.026, "1": 0.083, "2": 0.89},
+                           "confidence": 0.796}
+    monkeypatch.setattr(httpx, "post", lambda url, **kwargs: _Response({"answers": answers}))
+    result = jev_client.classify("me han cobrado dos veces", "web")
+    assert result["priority"] == "alta"
+    assert result["confidence"] == 0.91
+
+
+def test_classify_reads_noul_field(monkeypatch):
+    """El servidor devuelve la probabilidad de 'true' en el campo `noul`."""
+    answers = dict(ANSWERS)
+    answers["escalar"] = {"type": "noul", "noul": 0.34}
+    monkeypatch.setattr(httpx, "post", lambda url, **kwargs: _Response({"answers": answers}))
+    result = jev_client.classify("quiero devolver la lámpara", "web")
+    assert result["requiere_autorizacion"] is False
+    assert result["probabilidad_escalado"] == 0.34
+
+
 def test_classify_reads_noul_variants(monkeypatch):
     answers = dict(ANSWERS)
     answers["escalar"] = {"probability": 0.9}
