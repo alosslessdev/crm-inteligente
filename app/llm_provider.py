@@ -112,12 +112,12 @@ def _openai_complete(system: str, user: str) -> str:
 
 
 def complete(system: str, user: str) -> str:
-    engine = settings.jev_engine
+    engine = settings.agent_engine
     if engine == "opencode":
         return _opencode_complete(system, user)
     if engine == "openai":
         return _openai_complete(system, user)
-    raise InferenceError(f"motor de inferencia deshabilitado: {engine}")
+    raise InferenceError(f"motor de inferencia deshabilitado para los agentes: {engine}")
 
 
 def complete_json(system: str, user: str) -> dict:
@@ -125,5 +125,10 @@ def complete_json(system: str, user: str) -> dict:
 
 
 def engine_status() -> dict:
-    available = settings.jev_engine != "opencode" or bool(shutil.which(settings.opencode_bin))
-    return {"motor": settings.jev_engine, "modelo": settings.jev_model, "disponible": available}
+    return {
+        "motor": settings.jev_engine,
+        "modelo": settings.jev_model,
+        "agente": settings.agent_engine,
+        "disponible": settings.jev_engine != "opencode" or bool(shutil.which(settings.opencode_bin)),
+        "clef": {"url": settings.clef_base_url, "modelo": settings.clef_model},
+    }

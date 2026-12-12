@@ -43,11 +43,21 @@ python3 scripts/evaluate_jev.py --engine opencode
 ```
 
 Cada mensaje tarda unos segundos (el modelo se invoca una vez por mensaje), por lo que
-la ejecución completa de los 40 casos lleva varios minutos. Si el opencode no está
-instalado, el binario no responde o agota el tiempo de espera, JEV cae al respaldo
-heurístico y el informe deja constancia en el campo `fuente.detalle_source`
-(`fallback_heuristico` frente a `opencode`). El evaluador **no** falla en ese caso:
-reporta con claridad que las predicciones no vinieron del modelo.
+la ejecución completa de los 40 casos lleva varios minutos. El avance se informa por
+stderr, una línea por mensaje:
+
+```
+Evaluando 40 casos con el motor opencode...
+  [  1/40] consulta_pedido (conf 0.97, opencode)
+  [  2/40] consulta_pedido (conf 0.9, opencode)
+  ...
+```
+
+Si el opencode no está instalado, el binario no responde o agota el tiempo de espera
+(`JEV_TIMEOUT`, 60 s por defecto), JEV cae al respaldo heurístico y el informe deja
+constancia en el campo `fuente.detalle_source` (`fallback_heuristico` frente a
+`opencode`). El evaluador **no** falla en ese caso: reporta con claridad que las
+predicciones no vinieron del modelo.
 
 ### 1.3. Opciones del script
 

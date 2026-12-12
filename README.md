@@ -4,8 +4,9 @@ CRM de demostración para el proyecto semestral: centraliza mensajes de varios c
 clasifica cada mensaje con un modelo, los agentes ejecutan acciones con herramientas, los casos
 que no puede resolver pasan a un humano y las métricas de atención se muestran en dashboards.
 
-- Inferencia: **opencode** por defecto (`opencode/deepseek-v4.1-flash-free`, sin credenciales),
-  cualquier API compatible con OpenAI (Ollama, vLLM…) o modo sin modelo para pruebas.
+- Inferencia: **Clef** (modelo de decisiones con API Jev/SystemOne, servible en local),
+  **opencode** (`opencode/deepseek-v4.1-flash-free`), cualquier API compatible con OpenAI
+  (Ollama, vLLM…) o modo sin modelo para pruebas.
 - Embeddings: **Ollama** (`nomic-embed-text`), API compatible con OpenAI o respaldo determinista.
   El arranque alinea la columna `vector(N)` de pgvector con la dimensión del modelo y recalcula
   los vectores si cambia.

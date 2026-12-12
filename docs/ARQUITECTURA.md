@@ -24,7 +24,22 @@
 
 ## JEV (clasificador)
 
-`jev.classify()` devuelve un objeto normalizado:
+JEV clasifica cada mensaje con un modelo. Hay cuatro motores, elegibles con `JEV_ENGINE`:
+
+| Motor | Qué usa | Cuándo |
+|---|---|---|
+| `clef` | API **Jev/SystemOne** (`POST /v1/systemone`): modelos de decisión de Cloudflare (Clef, Clef-Flash) que devuelven probabilidades por opción, sin generar texto | Clasificación por decisiones, con salida estructurada y verificable |
+| `opencode` | CLI headless de opencode con el modelo configurado | Motor por defecto cuando hay cuota del proveedor |
+| `openai` | Cualquier API compatible con OpenAI (Ollama, vLLM…) | Inferencia local con modelos generativos |
+| `heuristico` | Reglas por palabras clave | Pruebas deterministas; nunca se presenta como JEV |
+
+Con el motor `clef`, `app/jev_client.py` traduce la taxonomía del CRM a preguntas tipadas
+(`choice` para intención, categoría, tipo de solicitud y agente; `score` para la prioridad;
+`noul` para "¿hace falta una persona?") y lee la respuesta: opción elegida, confianza y
+probabilidades. La confianza de la clasificación es la de la respuesta de `intent` y el escalado
+combina la probabilidad de `escalar` con la política de `jev.escalation_policy`. Las entidades
+(código de pedido, correo, teléfono) las extrae el CRM del texto, porque un modelo de decisiones
+clasifica pero no extrae.
 
 | Campo | Contenido |
 |---|---|
@@ -36,11 +51,10 @@
 | `agente_sugerido` | soporte, ventas, ejecutor, humano |
 | `requiere_autorizacion` | booleano |
 | `entidades` | codigo_pedido, email, telefono, empresa, producto |
-| `source` | `opencode`, `openai` o `fallback_heuristico` |
+| `source` | `clef`, `opencode`, `openai` o `fallback_heuristico` |
 
-Motores (`JEV_ENGINE`): `opencode` (CLI headless, modelo configurable), `openai` (API compatible)
-y `heuristico` (reglas, solo para pruebas deterministas). Si el modelo falla, la clasificación
-cae al respaldo y queda marcada como `fallback_heuristico`: nunca se presenta como JEV.
+Si el motor falla, la clasificación cae al respaldo determinístico y queda marcada como
+`fallback_heuristico`: nunca se presenta como JEV.
 
 ## Agentes ejecutores con herramientas
 

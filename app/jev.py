@@ -10,6 +10,7 @@ import re
 import unicodedata
 
 from .config import settings
+from . import jev_client
 from .llm_provider import complete_json
 
 INTENTS = (
@@ -119,7 +120,17 @@ def escalation_policy(classification: dict) -> bool:
 def classify(text: str, channel: str = "web", contact_name: str = "",
              history: list[dict] | None = None) -> dict:
     """Clasifica con el motor configurado y aplica la política de escalado."""
-    if settings.jev_engine != "heuristico":
+    if settings.jev_engine == "clef":
+        try:
+            result = jev_client.classify(text, channel, contact_name, history)
+            # Las entidades (código de pedido, correo, teléfono) las extraemos del texto:
+            # el modelo de decisiones clasifica, no extrae.
+            result["entidades"] = _extract_entities(text)
+            result["escalate"] = escalation_policy(result)
+            return result
+        except Exception:
+            pass
+    elif settings.jev_engine != "heuristico":
         try:
             data = complete_json(SYSTEM_PROMPT, _build_user_prompt(text, channel, contact_name, history or []))
             result = _normalize_output(data)

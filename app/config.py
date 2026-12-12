@@ -16,12 +16,22 @@ class Settings:
         self.database_url = os.getenv("DATABASE_URL", f"sqlite:///{self.db_path}")
 
         # JEV: motor de inferencia del clasificador y de los agentes.
-        # opencode (por defecto) | openai (API compatible) | heuristico (sin modelo)
+        # opencode (por defecto) | openai (API compatible) | clef (Jev/SystemOne) | heuristico
         self.jev_engine = os.getenv("JEV_ENGINE", "opencode").lower()
         self.jev_model = os.getenv("JEV_MODEL", "opencode/deepseek-v4.1-flash-free")
         self.jev_timeout = float(os.getenv("JEV_TIMEOUT", "60"))
         self.opencode_bin = os.getenv("OPENCODE_BIN", "opencode")
         self.opencode_workdir = os.getenv("OPENCODE_WORKDIR", str(ROOT / "data" / "opencode"))
+
+        # Servidor Jev/SystemOne (Cloudflare Clef / Clef-Flash o compatible).
+        self.clef_base_url = os.getenv("CLEF_BASE_URL", "http://127.0.0.1:8081/v1/systemone")
+        self.clef_model = os.getenv("CLEF_MODEL", "clef-flash")
+        self.clef_timeout = float(os.getenv("CLEF_TIMEOUT", "60"))
+
+        # Motor de los agentes ejecutores. Si no se define, se usa el mismo que JEV.
+        # Útil cuando JEV clasifica con un modelo de decisiones (clef) y los agentes
+        # necesitan un modelo generativo.
+        self.agent_engine_explicit = os.getenv("AGENT_ENGINE", "").lower()
 
         # Motor alternativo compatible con OpenAI (Ollama, vLLM, OpenAI…).
         self.llm_base_url = os.getenv("LLM_BASE_URL", "").rstrip("/")
@@ -57,6 +67,16 @@ class Settings:
     @property
     def uses_model(self) -> bool:
         return self.jev_engine in {"opencode", "openai"}
+
+    @property
+    def agent_engine(self) -> str:
+        """Motor de los agentes: el explícito si lo hay, si no el mismo que JEV."""
+        return self.agent_engine_explicit or self.jev_engine
+
+    @property
+    def uses_agent_model(self) -> bool:
+        """Los agentes necesitan un modelo generativo (no sirve un modelo de decisiones)."""
+        return self.agent_engine in {"opencode", "openai"}
 
 
 settings = Settings()

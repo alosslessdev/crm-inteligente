@@ -31,7 +31,7 @@ REQUIRED_FIELDS = ("id", "texto", "intent", "category", "priority", "tipo_solici
 OPTIONAL_FIELDS = ("canal", "notas", "nombre")
 
 #: Motores de inferencia admitidos por el evaluador.
-ENGINES = ("opencode", "openai", "heuristico")
+ENGINES = ("opencode", "openai", "clef", "heuristico")
 
 #: Barrido de umbrales de confianza para el escalado.
 THRESHOLD_MIN = 0.40

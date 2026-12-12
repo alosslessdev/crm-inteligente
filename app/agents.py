@@ -223,7 +223,7 @@ def _extract_contact_change(text: str) -> tuple[str | None, str | None]:
 
 def _select_tool(agent: str, text: str, classification: dict, contact: Contact,
                  history: list[dict]) -> tuple[dict, str]:
-    if settings.uses_model:
+    if settings.uses_agent_model:
         try:
             tools_description = "\n".join(
                 f"- {name}: {TOOL_SPECS[name]['descripcion']} Argumentos: {TOOL_SPECS[name]['argumentos']}"
@@ -253,7 +253,7 @@ def _select_tool(agent: str, text: str, classification: dict, contact: Contact,
 
 
 def _compose_with_model(text: str, tool_result: dict) -> str | None:
-    if not settings.uses_model:
+    if not settings.uses_agent_model:
         return None
     try:
         data = complete_json(COMPOSE_SYSTEM, (
@@ -298,7 +298,7 @@ def run_agent(db: Session, conversation: Conversation, text: str, classification
             data = tool_result["data"]
             answer = (f"Encontré esta información en nuestra base de conocimiento:\n\n{data['contenido']}\n\n"
                       f"Fuente: {data['titulo']}.")
-        steps.append({"paso": "redaccion", "fuente": settings.jev_engine if settings.uses_model else "plantilla"})
+        steps.append({"paso": "redaccion", "fuente": settings.agent_engine if settings.uses_agent_model else "plantilla"})
 
     return AgentResult(
         text=answer or "Solicitud atendida.",

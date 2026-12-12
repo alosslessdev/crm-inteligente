@@ -79,6 +79,7 @@ fijar las importantes.
 | `API_PORT` | `8000` | Puerto de la API publicado en el host. Cámbialo si ya está ocupado. |
 | `JEV_ENGINE` | `opencode` | Motor de inferencia: `opencode`, `openai` o `heuristico`. |
 | `JEV_MODEL` | `opencode/deepseek-v4.1-flash-free` | Modelo que usa JEV. |
+| `JEV_TIMEOUT` | `60` | Segundos máximos que JEV espera al modelo antes de caer al respaldo heurístico. |
 | `OPENCODE_BIN` | `/root/.opencode/bin/opencode` | Ruta del binario de opencode dentro del contenedor. |
 | `OPENCODE_WORKDIR` | `/app/data/opencode` | Directorio de trabajo de opencode (caché y datos del modelo). |
 | `LLM_BASE_URL` | *(vacío)* | Endpoint compatible con OpenAI. Solo se usa con `JEV_ENGINE=openai`. |
@@ -214,9 +215,9 @@ Respuesta esperada:
     "modelo": "opencode/deepseek-v4.1-flash-free",
     "disponible": true
   },
-  "canales": ["email", "generico", "instagram", "web", "whatsapp"],
-  "cola": { "...": "..." },
-  "vectores": { "pgvector": true, "dimension": 256 }
+  "canales": ["email", "gmail", "instagram", "web", "whatsapp"],
+  "cola": { "backend": "redis", "pendientes": 0, "fallidos": 0 },
+  "vectores": { "pgvector": true, "dimension": 256, "embeddings": "hash" }
 }
 ```
 
@@ -281,6 +282,47 @@ modelo configurado.
 ---
 
 ## Problemas frecuentes
+
+### El modelo gratuito agota su cuota (`FreeUsageLimitError`, HTTP 429)
+
+**Síntoma:** JEV responde con `source: "fallback_heuristico"` y el script devuelve el código
+`5`. El proveedor responde:
+
+```json
+{"type":"error","error":{"type":"FreeUsageLimitError","message":"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: ..."}}
+```
+
+**Causa:** el modelo `opencode/deepseek-v4.1-flash-free` es gratuito pero tiene **cuota
+limitada**. Al agotarla, el proveedor devuelve `429`. No es un problema de Docker ni de
+configuración: es un límite del servicio.
+
+**Diagnóstico:**
+
+```bash
+curl -s -X POST https://opencode.ai/zen/v1/chat/completions \
+  -H "Content-Type: application/json" -H "Authorization: Bearer public" \
+  -d '{"model":"deepseek-v4.1-flash-free","messages":[{"role":"user","content":"di hola"}]}'
+```
+
+**Soluciones:**
+
+- **Esperar a que se libere la cuota** y volver a ejecutar el script.
+- **Usar un modelo de pago** ajustando `JEV_MODEL` en el `.env`.
+- **Usar Ollama en local** (ver la sección anterior), que no tiene cuota:
+
+  ```bash
+  JEV_ENGINE=openai
+  LLM_BASE_URL=http://host.docker.internal:11434/v1
+  LLM_MODEL=llama3.2
+  ```
+
+- Mientras tanto, la aplicación **sigue funcionando**: JEV cae al respaldo heurístico
+  determinista (`app/jev.py`), de modo que los mensajes se clasifican por palabras clave
+  aunque la clasificación sea menos precisa.
+
+Ten en cuenta que opencode reintenta ante el `429` y agota `JEV_TIMEOUT` (60 s por defecto)
+antes de devolver el error. Si las clasificaciones tardan en responder, baja `JEV_TIMEOUT`
+en el `.env` para fallar antes.
 
 ### El contenedor no puede alcanzar al proveedor del modelo
 
