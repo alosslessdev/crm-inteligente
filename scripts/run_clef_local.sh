@@ -66,8 +66,9 @@ Variables de entorno:
   CLEF_UBATCH_SIZE     Tamaño de batch físico; debe caber el prompt completo
                        (por defecto 2048, necesario para las 6 preguntas del CRM)
   CLEF_PARALLEL        Ranuras en paralelo (por defecto 2)
-  CLEF_N_GPU_LAYERS    Capas a descargar en GPU (por defecto 28, el máximo que cabe
-                       en 6 GB de VRAM con este modelo; 999 = todo, 0 = solo CPU)
+  CLEF_N_GPU_LAYERS    Capas a descargar en GPU (por defecto 14: deja VRAM libre para
+                       Ollama; con 28 la GPU queda llena y otros modelos locales no cargan;
+                       999 = todo, 0 = solo CPU)
   CLEF_CUDA_ARCHS      Arquitecturas CUDA a compilar (por defecto 86 = RTX 3060)
   CLEF_BUILD_DIR       Nombre del directorio de build a usar
 FIN
@@ -281,7 +282,7 @@ THREADS="${CLEF_THREADS:-$(nproc)}"
 CTX_SIZE="${CLEF_CTX_SIZE:-8192}"
 UBATCH_SIZE="${CLEF_UBATCH_SIZE:-2048}"
 PARALLEL="${CLEF_PARALLEL:-2}"
-N_GPU_LAYERS="${CLEF_N_GPU_LAYERS:-28}"
+N_GPU_LAYERS="${CLEF_N_GPU_LAYERS:-14}"
 
 ARRANQUE=("$LLAMA_DIR/$BUILD_DIR/bin/llama-server"
     --model "$ARCHIVO_MODELO"

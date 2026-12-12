@@ -6,12 +6,16 @@ determinista con hashing). El almacenamiento y la búsqueda usan **pgvector** en
 """
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import KnowledgeDoc, Vector
 from .embeddings import EmbeddingsError, embeddings
+
+logger = logging.getLogger(__name__)
 
 
 def cosine(left: list[float], right: list[float]) -> float:
@@ -60,7 +64,11 @@ def retrieve(db: Session, query: str, k: int = 3) -> list[tuple[KnowledgeDoc, fl
     if embeddings.backend == "hash" and not embeddings.idf:
         embeddings.fit(_documents_text(documents))
 
-    query_vector = embeddings.embed_one(query)
+    try:
+        query_vector = embeddings.embed_one(query)
+    except Exception as exc:  # el proveedor de embeddings no está disponible
+        logger.warning("no se pudo vectorizar la consulta (%s); el RAG queda sin respuesta", exc)
+        return []
 
     if using_pgvector(db):
         rows = db.execute(

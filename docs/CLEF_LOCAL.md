@@ -30,6 +30,19 @@ espacio y aborta si no queda el margen configurado (`CLEF_MIN_FREE_GB`, 8 GB por
 **RAM:** con la build de CPU el proceso llegaba a ~10.2 GiB de RSS. Con GPU son 3.55 GiB,
 porque 28 de las capas del modelo residen en VRAM.
 
+**VRAM y otros modelos en local:** con 28 capas la GPU queda prácticamente llena (~94 MiB
+libres) y Ollama ya no puede cargar ni el modelo de embeddings (`nomic-embed-text`) ni el modelo
+de los agentes. Si el CRM usa también Ollama, baja las capas para dejarle sitio:
+
+```bash
+CLEF_N_GPU_LAYERS=14 bash scripts/run_clef_local.sh --gpu
+```
+
+Medido con 14 capas: **3664 MiB** en VRAM y **0,78 s por decisión** (incluso más rápido que con
+28, por la menor presión de memoria), dejando ~2,4 GiB para que Ollama cargue el modelo de
+embeddings y el de los agentes. Es la configuración recomendada cuando Clef y Ollama conviven en
+la misma máquina.
+
 ---
 
 ## 2. Puesta en marcha
