@@ -71,11 +71,37 @@ def _contact_payload(contact: Contact) -> dict:
             "whatsapp": contact.whatsapp}
 
 
+def delivery_context(db: Session, conversation: Conversation) -> dict:
+    """Datos para responder en el mismo hilo (correo) o el mismo canal."""
+    last_inbound = (
+        db.query(Message).filter(Message.conversation_id == conversation.id,
+                                 Message.direction == "entrante")
+        .order_by(Message.id.desc()).first()
+    )
+    last_outbound = (
+        db.query(Message).filter(Message.conversation_id == conversation.id,
+                                 Message.direction == "saliente")
+        .order_by(Message.id.desc()).first()
+    )
+    in_reply_to = ""
+    thread_id = ""
+    subject = ""
+    if last_inbound is not None:
+        in_reply_to = last_inbound.provider_message_id or ""
+        thread_id = last_inbound.thread_id or ""
+        subject = last_inbound.subject or ""
+    if last_outbound is not None:
+        in_reply_to = last_outbound.provider_message_id or in_reply_to
+        thread_id = last_outbound.thread_id or thread_id
+    return {"in_reply_to": in_reply_to, "thread_id": thread_id, "subject": subject}
+
+
 def _deliver(db: Session, conversation: Conversation, contact: Contact, message: Message) -> dict:
     """Entrega la respuesta por el canal; el chat web se entrega por WebSocket."""
     if conversation.channel == "web":
         return {"enviado": True, "detalle": "entregado por WebSocket"}
-    delivery = channels.deliver(conversation.channel, _contact_payload(contact), message.text)
+    delivery = channels.deliver(conversation.channel, _contact_payload(contact), message.text,
+                                delivery_context(db, conversation))
     _log(db, conversation, "canal", "enviar_respuesta",
          {"canal": conversation.channel, "mensaje_id": message.id},
          {"enviado": delivery.sent, "detalle": delivery.detail}, message.id)
@@ -96,7 +122,9 @@ async def _publish(conversation: Conversation, message: Message, event_type: str
 
 async def process_inbound(db: Session, contact: Contact, text: str, channel: str,
                           external_id: str | None = None,
-                          conversation: Conversation | None = None) -> dict:
+                          conversation: Conversation | None = None,
+                          provider_message_id: str = "", thread_id: str = "",
+                          subject: str = "") -> dict:
     """Procesa un mensaje entrante y devuelve el resultado de la atención."""
     if external_id and db.query(Message.id).filter(Message.external_id == external_id).first():
         return {"duplicate": True, "external_id": external_id}
@@ -110,6 +138,9 @@ async def process_inbound(db: Session, contact: Contact, text: str, channel: str
         sender="cliente", channel=channel, text=text,
         intent=classification["intent"], category=classification["category"],
         priority=classification["priority"], confidence=classification["confidence"],
+        provider_message_id=provider_message_id or None,
+        thread_id=thread_id or None,
+        subject=subject or None,
     )
     db.add(inbound)
     db.flush()

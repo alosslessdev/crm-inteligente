@@ -1,0 +1,46 @@
+{
+  "id": "18c1f2a3b4d5e6f7",
+  "threadId": "18c1f2a3b4d5e6f7",
+  "labelIds": [
+    "INBOX",
+    "UNREAD"
+  ],
+  "snippet": "Hola, ¿en qué estado está mi pedido PED-1042? Necesito una actualización de la entrega, por favor.",
+  "internalDate": "1749416383000",
+  "historyId": "9876543210",
+  "payload": {
+    "partId": "",
+    "mimeType": "text/plain",
+    "filename": "",
+    "headers": [
+      {
+        "name": "Delivered-To",
+        "value": "soporte@crm-demo.com"
+      },
+      {
+        "name": "From",
+        "value": "Sheena Nelson <sheena.nelson@example.com>"
+      },
+      {
+        "name": "To",
+        "value": "soporte@crm-demo.com"
+      },
+      {
+        "name": "Subject",
+        "value": "Estado de mi pedido PED-1042"
+      },
+      {
+        "name": "Message-ID",
+        "value": "<CAF+abc123@mail.example.com>"
+      },
+      {
+        "name": "Date",
+        "value": "Mon, 09 Jun 2025 12:00:00 +0000"
+      }
+    ],
+    "body": {
+      "size": 96,
+      "data": "SG9sYSwgwr9lbiBxdcOpIGVzdGFkbyBlc3TDoSBtaSBwZWRpZG8gUEVELTEwNDI_IE5lY2VzaXRvIHVuYSBhY3R1YWxpemFjacOzbiBkZSBsYSBlbnRyZWdhLCBwb3IgZmF2b3Iu"
+    }
+  }
+}

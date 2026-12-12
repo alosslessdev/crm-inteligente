@@ -6,8 +6,9 @@ que no puede resolver pasan a un humano y las métricas de atención se muestran
 
 - Inferencia: **opencode** por defecto (`opencode/deepseek-v4.1-flash-free`, sin credenciales),
   cualquier API compatible con OpenAI (Ollama, vLLM…) o modo sin modelo para pruebas.
-- Vectores: **pgvector** en PostgreSQL (índice ivfflat, distancia coseno); JSON + coseno en
-  Python cuando se usa SQLite.
+- Embeddings: **Ollama** (`nomic-embed-text`), API compatible con OpenAI o respaldo determinista.
+  El arranque alinea la columna `vector(N)` de pgvector con la dimensión del modelo y recalcula
+  los vectores si cambia.
 - Colas: **Redis** para procesar los mensajes entrantes en un worker y para difundir las
   respuestas entre procesos (pub/sub); sin Redis el procesamiento ocurre en el proceso de API.
 
@@ -40,8 +41,9 @@ En modo cola, `POST /api/chat` y los webhooks devuelven `{"queued": true, "conve
 la respuesta llega al cliente por WebSocket (o por el canal externo) cuando el worker termina.
 `GET /api/health` informa el backend de cola y si pgvector está activo.
 
-> En Docker el motor por defecto es `JEV_ENGINE=openai`: opencode no está en la imagen. Define
-> `LLM_BASE_URL` (Ollama, OpenAI…) o instala opencode en la imagen si prefieres ese motor.
+> En Docker el motor por defecto es `JEV_ENGINE=opencode`: el binario se instala en la imagen
+> durante el build. Para usar Ollama u otra API compatible, define `LLM_BASE_URL`.
+> Ver `docs/DOCKER.md`.
 
 Usuarios demo (contraseña `demo1234`): `admin@crm.demo` (admin), `agente@crm.demo` (agente),
 `supervisor@crm.demo` (supervisor). La ventana de **Chat del cliente** es pública.
@@ -86,22 +88,17 @@ cliente por su canal y el ticket se cierra con CSAT.
 
 Documentación interactiva: <http://127.0.0.1:8000/docs>.
 
-## Canales
-
-| Canal | Entrada | Salida |
-|---|---|---|
-| `web` | `POST /api/chat` | WebSocket |
-| `whatsapp` | Payload de WhatsApp Business Cloud API (o payload normalizado) | Graph API si hay `WHATSAPP_TOKEN` + `WHATSAPP_PHONE_ID` |
-| `email` / `gmail` | Notificación Pub/Sub de Gmail (o payload normalizado) | Gmail API si hay `GMAIL_TOKEN` |
-| otros | Payload normalizado `{"external_id","text","contact"}` | Sin envío; queda registrado |
-
 ## Configuración
 
 Copiar `.env.example` a `.env` y exportar las variables necesarias. Las relevantes:
 
 - `DATABASE_URL`: PostgreSQL con pgvector; sin valor se usa SQLite.
 - `REDIS_URL`, `QUEUE_BACKEND` (`redis` | `sync`), `WORKER_MAX_ATTEMPTS`.
-- `VECTOR_DIM` (256): dimensión de los embeddings de la base de conocimiento.
+- `EMBEDDINGS_BACKEND` (`auto` | `ollama` | `openai` | `hash`), `EMBEDDINGS_MODEL`,
+  `EMBEDDINGS_BASE_URL`, `EMBEDDINGS_API_KEY`.
+- `VECTOR_DIM` (256): dimensión del respaldo con hashing. Si el modelo devuelve otra dimensión,
+  el arranque recrea la columna `vector(N)` y recalcula los embeddings; también se puede forzar
+  con `python scripts/reindex_embeddings.py --recreate --dimension 768`.
 - `JEV_ENGINE` (`opencode` | `openai` | `heuristico`), `JEV_MODEL`, `JEV_TIMEOUT`.
 - `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`: motor alternativo compatible con OpenAI.
 - `ESCALATION_CONFIDENCE` (0.62) y `RAG_MIN_SCORE` (0.16).
@@ -111,7 +108,7 @@ Copiar `.env.example` a `.env` y exportar las variables necesarias. Las relevant
 ## Pruebas
 
 ```bash
-python -m pytest -q                     # 17 pruebas deterministas (SQLite, sin cola ni modelo)
+python -m pytest -q                     # 57 pruebas deterministas (SQLite, sin cola ni modelo)
 JEV_INTEGRATION=1 python -m pytest -q -k opencode   # JEV real con opencode
 
 # Integración contra PostgreSQL+pgvector y Redis reales
@@ -125,6 +122,32 @@ python -m pytest -q tests/test_infra.py
 Las pruebas de infraestructura verifican la extensión `vector`, el tipo de columna, el índice
 ivfflat, la recuperación por similitud, el ciclo completo cola → worker → publicación en Redis,
 los reintentos del worker y la analítica sobre PostgreSQL.
+
+## Evaluación de JEV
+
+Conjunto de 40 mensajes etiquetados (`data/evaluation/jev_dataset.jsonl`) y evaluador:
+
+```bash
+python scripts/evaluate_jev.py --engine opencode     # métricas con el modelo real
+python scripts/evaluate_jev.py --engine heuristico    # línea base sin modelo
+```
+
+Genera `reports/jev_evaluation.json` y `reports/jev_evaluation.md` con precisión, recall y F1 por
+intención, matriz de confusión, métricas de escalado y un barrido de umbrales.
+Detalle en `docs/EVALUACION_JEV.md`.
+
+## Canales
+
+| Canal | Entrada | Salida |
+|---|---|---|
+| `web` | `POST /api/chat` | WebSocket |
+| `whatsapp` | Payload de WhatsApp Business Cloud API (o payload normalizado) | Graph API si hay `WHATSAPP_TOKEN` + `WHATSAPP_PHONE_ID` |
+| `email` / `gmail` | Notificación Pub/Sub de Gmail (o payload normalizado) | Gmail API si hay `GMAIL_TOKEN`; la respuesta mantiene el hilo (`In-Reply-To`, `References`, `threadId`) |
+| otros | Payload normalizado `{"external_id","text","contact"}` | Sin envío; queda registrado |
+
+`python scripts/check_channels.py --dry-run` muestra la petición HTTP que se enviaría por cada
+canal, sin hacer ninguna llamada. Con credenciales, `python scripts/check_channels.py` envía un
+mensaje de prueba real. Detalle en `docs/CANALES.md`.
 
 ## Límites del MVP
 

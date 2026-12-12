@@ -11,21 +11,45 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from . import analytics, channels, rag
+from . import analytics, bootstrap, channels, rag
 from .config import settings
-from .db import ActionLog, Contact, Conversation, KnowledgeDoc, Message, Order, Solicitud, Ticket, User, get_db, now, uses_pgvector
+from .db import ActionLog, ChannelState, Contact, Conversation, KnowledgeDoc, Message, Order, SessionLocal, Solicitud, Ticket, User, get_db, now, uses_pgvector
+from .embeddings import embeddings
 from .events import bus
 from .llm_provider import engine_status
-from .orchestrator import open_conversation, process_inbound
+from .orchestrator import delivery_context, open_conversation, process_inbound
 from .queue import queue
 from .realtime import manager
-from .seed import initialize
 from .security import create_token, current_user, decode_token, hash_password, require_roles, verify_password
+
+
+def _bind_channel_state() -> None:
+    """Conecta el estado de los canales (p. ej. el último historyId de Gmail) con la base."""
+
+    def reader(channel: str, key: str) -> str:
+        with SessionLocal() as db:
+            row = db.query(ChannelState).filter(
+                ChannelState.channel == channel, ChannelState.key == key).first()
+            return row.value if row else ""
+
+    def writer(channel: str, key: str, value: str) -> None:
+        with SessionLocal() as db:
+            row = db.query(ChannelState).filter(
+                ChannelState.channel == channel, ChannelState.key == key).first()
+            if row is None:
+                db.add(ChannelState(channel=channel, key=key, value=value))
+            else:
+                row.value = value
+                row.updated_at = now()
+            db.commit()
+
+    channels.bind_state_store(reader, writer)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    initialize()
+    bootstrap.initialize_app()
+    _bind_channel_state()
     queue.connect()
     bus.connect()
     bus.start_subscriber()
@@ -152,7 +176,7 @@ def _deliver_human(db: Session, conversation: Conversation, message: Message) ->
     delivery = channels.deliver(conversation.channel, {
         "name": contact.name, "email": contact.email,
         "phone": contact.phone, "whatsapp": contact.whatsapp,
-    }, message.text)
+    }, message.text, delivery_context(db, conversation))
     db.add(ActionLog(conversation_id=conversation.id, message_id=message.id, agent="canal",
                      action="enviar_respuesta", payload={"canal": conversation.channel},
                      result={"enviado": delivery.sent, "detalle": delivery.detail}))
@@ -185,7 +209,8 @@ def health() -> dict:
         "jev": engine_status(),
         "canales": sorted(channels.ADAPTERS),
         "cola": queue.stats(),
-        "vectores": {"pgvector": uses_pgvector(), "dimension": settings.vector_dim},
+        "vectores": {"pgvector": uses_pgvector(), "dimension": settings.vector_dim,
+                     "embeddings": embeddings.backend_name()},
     }
 
 
@@ -290,11 +315,16 @@ async def channel_webhook(
             queue.enqueue({
                 "conversation_id": conversation.id, "contact_id": contact.id,
                 "text": item.text, "channel": channel, "external_id": item.external_id,
+                "provider_message_id": item.provider_message_id,
+                "thread_id": item.thread_id, "subject": item.subject,
             })
             resultados.append({"queued": True, "conversation_id": conversation.id,
                                "external_id": item.external_id})
         else:
-            resultados.append(await process_inbound(db, contact, item.text, channel, item.external_id))
+            resultados.append(await process_inbound(
+                db, contact, item.text, channel, item.external_id,
+                provider_message_id=item.provider_message_id,
+                thread_id=item.thread_id, subject=item.subject))
     return {"proveedor": adapter.provider, "total": len(resultados), "resultados": resultados}
 
 
@@ -502,6 +532,14 @@ def add_knowledge(payload: KnowledgeIn, db: Session = Depends(get_db),
                   _: User = Depends(require_roles("admin"))) -> dict:
     document = rag.add_document(db, payload.title, payload.content, payload.category, payload.source)
     return {"id": document.id, "title": document.title, "category": document.category}
+
+
+@app.post("/api/knowledge/reindex")
+def reindex_knowledge(db: Session = Depends(get_db),
+                      _: User = Depends(require_roles("admin"))) -> dict:
+    """Recalcula los embeddings de la base de conocimiento con el motor configurado."""
+    rag.rebuild_index(db)
+    return {"ok": True, "embeddings": embeddings.backend_name(), "dimension": embeddings.dimension}
 
 
 @app.get("/api/audit")

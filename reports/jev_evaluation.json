@@ -1,0 +1,376 @@
+{
+  "total": 40,
+  "correctos": 35,
+  "accuracy": 0.875,
+  "macro_f1": 0.9492,
+  "micro_f1": 0.95,
+  "matriz_confusion": {
+    "consulta_pedido": {
+      "consulta_pedido": 4,
+      "soporte_tecnico": 0,
+      "cotizacion": 0,
+      "cancelacion": 0,
+      "queja": 0,
+      "actualizar_contacto": 0,
+      "saludo": 0,
+      "dato_sensible": 0,
+      "solicita_humano": 0,
+      "consulta_general": 0
+    },
+    "soporte_tecnico": {
+      "consulta_pedido": 0,
+      "soporte_tecnico": 4,
+      "cotizacion": 0,
+      "cancelacion": 0,
+      "queja": 0,
+      "actualizar_contacto": 0,
+      "saludo": 0,
+      "dato_sensible": 0,
+      "solicita_humano": 0,
+      "consulta_general": 0
+    },
+    "cotizacion": {
+      "consulta_pedido": 0,
+      "soporte_tecnico": 0,
+      "cotizacion": 4,
+      "cancelacion": 0,
+      "queja": 0,
+      "actualizar_contacto": 0,
+      "saludo": 0,
+      "dato_sensible": 0,
+      "solicita_humano": 0,
+      "consulta_general": 0
+    },
+    "cancelacion": {
+      "consulta_pedido": 0,
+      "soporte_tecnico": 0,
+      "cotizacion": 1,
+      "cancelacion": 3,
+      "queja": 0,
+      "actualizar_contacto": 0,
+      "saludo": 0,
+      "dato_sensible": 0,
+      "solicita_humano": 0,
+      "consulta_general": 0
+    },
+    "queja": {
+      "consulta_pedido": 0,
+      "soporte_tecnico": 0,
+      "cotizacion": 0,
+      "cancelacion": 0,
+      "queja": 4,
+      "actualizar_contacto": 0,
+      "saludo": 0,
+      "dato_sensible": 0,
+      "solicita_humano": 0,
+      "consulta_general": 0
+    },
+    "actualizar_contacto": {
+      "consulta_pedido": 0,
+      "soporte_tecnico": 0,
+      "cotizacion": 0,
+      "cancelacion": 0,
+      "queja": 0,
+      "actualizar_contacto": 4,
+      "saludo": 0,
+      "dato_sensible": 0,
+      "solicita_humano": 0,
+      "consulta_general": 0
+    },
+    "saludo": {
+      "consulta_pedido": 0,
+      "soporte_tecnico": 0,
+      "cotizacion": 0,
+      "cancelacion": 0,
+      "queja": 0,
+      "actualizar_contacto": 0,
+      "saludo": 4,
+      "dato_sensible": 0,
+      "solicita_humano": 0,
+      "consulta_general": 0
+    },
+    "dato_sensible": {
+      "consulta_pedido": 0,
+      "soporte_tecnico": 0,
+      "cotizacion": 0,
+      "cancelacion": 0,
+      "queja": 0,
+      "actualizar_contacto": 0,
+      "saludo": 0,
+      "dato_sensible": 4,
+      "solicita_humano": 0,
+      "consulta_general": 0
+    },
+    "solicita_humano": {
+      "consulta_pedido": 0,
+      "soporte_tecnico": 0,
+      "cotizacion": 0,
+      "cancelacion": 0,
+      "queja": 0,
+      "actualizar_contacto": 0,
+      "saludo": 0,
+      "dato_sensible": 0,
+      "solicita_humano": 4,
+      "consulta_general": 0
+    },
+    "consulta_general": {
+      "consulta_pedido": 0,
+      "soporte_tecnico": 0,
+      "cotizacion": 0,
+      "cancelacion": 0,
+      "queja": 0,
+      "actualizar_contacto": 0,
+      "saludo": 1,
+      "dato_sensible": 0,
+      "solicita_humano": 0,
+      "consulta_general": 3
+    }
+  },
+  "por_intencion": {
+    "consulta_pedido": {
+      "soporte": 4,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0
+    },
+    "soporte_tecnico": {
+      "soporte": 4,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0
+    },
+    "cotizacion": {
+      "soporte": 4,
+      "precision": 0.8,
+      "recall": 1.0,
+      "f1": 0.8889,
+      "tp": 4,
+      "fp": 1,
+      "fn": 0
+    },
+    "cancelacion": {
+      "soporte": 4,
+      "precision": 1.0,
+      "recall": 0.75,
+      "f1": 0.8571,
+      "tp": 3,
+      "fp": 0,
+      "fn": 1
+    },
+    "queja": {
+      "soporte": 4,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0
+    },
+    "actualizar_contacto": {
+      "soporte": 4,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0
+    },
+    "saludo": {
+      "soporte": 4,
+      "precision": 0.8,
+      "recall": 1.0,
+      "f1": 0.8889,
+      "tp": 4,
+      "fp": 1,
+      "fn": 0
+    },
+    "dato_sensible": {
+      "soporte": 4,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0
+    },
+    "solicita_humano": {
+      "soporte": 4,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0
+    },
+    "consulta_general": {
+      "soporte": 4,
+      "precision": 1.0,
+      "recall": 0.75,
+      "f1": 0.8571,
+      "tp": 3,
+      "fp": 0,
+      "fn": 1
+    }
+  },
+  "escalado": {
+    "precision": 0.8333,
+    "recall": 0.9375,
+    "f1": 0.8824,
+    "tp": 15,
+    "fp": 3,
+    "fn": 1,
+    "tasa_escalado": 0.45
+  },
+  "umbrales": [
+    {
+      "umbral": 0.4,
+      "tasa_escalado": 0.375,
+      "precision_escalado": 1.0,
+      "recall_escalado": 0.9375,
+      "f1_escalado": 0.9677,
+      "accuracy": 0.95
+    },
+    {
+      "umbral": 0.45,
+      "tasa_escalado": 0.375,
+      "precision_escalado": 1.0,
+      "recall_escalado": 0.9375,
+      "f1_escalado": 0.9677,
+      "accuracy": 0.95
+    },
+    {
+      "umbral": 0.5,
+      "tasa_escalado": 0.375,
+      "precision_escalado": 1.0,
+      "recall_escalado": 0.9375,
+      "f1_escalado": 0.9677,
+      "accuracy": 0.95
+    },
+    {
+      "umbral": 0.55,
+      "tasa_escalado": 0.375,
+      "precision_escalado": 1.0,
+      "recall_escalado": 0.9375,
+      "f1_escalado": 0.9677,
+      "accuracy": 0.95
+    },
+    {
+      "umbral": 0.6,
+      "tasa_escalado": 0.45,
+      "precision_escalado": 0.8333,
+      "recall_escalado": 0.9375,
+      "f1_escalado": 0.8824,
+      "accuracy": 0.875
+    },
+    {
+      "umbral": 0.65,
+      "tasa_escalado": 0.475,
+      "precision_escalado": 0.8421,
+      "recall_escalado": 1.0,
+      "f1_escalado": 0.9143,
+      "accuracy": 0.875
+    },
+    {
+      "umbral": 0.7,
+      "tasa_escalado": 0.475,
+      "precision_escalado": 0.8421,
+      "recall_escalado": 1.0,
+      "f1_escalado": 0.9143,
+      "accuracy": 0.875
+    },
+    {
+      "umbral": 0.75,
+      "tasa_escalado": 0.8,
+      "precision_escalado": 0.5,
+      "recall_escalado": 1.0,
+      "f1_escalado": 0.6667,
+      "accuracy": 0.575
+    },
+    {
+      "umbral": 0.8,
+      "tasa_escalado": 0.8,
+      "precision_escalado": 0.5,
+      "recall_escalado": 1.0,
+      "f1_escalado": 0.6667,
+      "accuracy": 0.575
+    },
+    {
+      "umbral": 0.85,
+      "tasa_escalado": 0.8,
+      "precision_escalado": 0.5,
+      "recall_escalado": 1.0,
+      "f1_escalado": 0.6667,
+      "accuracy": 0.575
+    },
+    {
+      "umbral": 0.9,
+      "tasa_escalado": 0.8,
+      "precision_escalado": 0.5,
+      "recall_escalado": 1.0,
+      "f1_escalado": 0.6667,
+      "accuracy": 0.575
+    }
+  ],
+  "errores": [
+    {
+      "id": "JEV-013",
+      "texto": "Quiero cancelar mi suscripción del plan, ya no la necesito.",
+      "real": "cancelacion",
+      "predicho": "cotizacion",
+      "confianza": 0.62,
+      "escalado_real": true,
+      "escalado_predicho": false
+    },
+    {
+      "id": "JEV-037",
+      "texto": "¿A qué hora abren mañana? Estoy en Rosario.",
+      "real": "consulta_general",
+      "predicho": "consulta_general",
+      "confianza": 0.55,
+      "escalado_real": false,
+      "escalado_predicho": true
+    },
+    {
+      "id": "JEV-038",
+      "texto": "¿Eso es posible? Es que no termino de entender las condiciones.",
+      "real": "consulta_general",
+      "predicho": "consulta_general",
+      "confianza": 0.55,
+      "escalado_real": false,
+      "escalado_predicho": true
+    },
+    {
+      "id": "JEV-039",
+      "texto": "Tengo una duda general sobre el funcionamiento del servicio.",
+      "real": "consulta_general",
+      "predicho": "consulta_general",
+      "confianza": 0.55,
+      "escalado_real": false,
+      "escalado_predicho": true
+    },
+    {
+      "id": "JEV-040",
+      "texto": "Solo era para hacer una consulta, nada más, gracias por la atención.",
+      "real": "consulta_general",
+      "predicho": "saludo",
+      "confianza": 0.74,
+      "escalado_real": false,
+      "escalado_predicho": false
+    }
+  ],
+  "fuente": {
+    "motor": "heuristico",
+    "modelo": "opencode/deepseek-v4.1-flash-free",
+    "source": "fallback_heuristico",
+    "detalle_source": {
+      "fallback_heuristico": 40
+    }
+  },
+  "umbral": 0.62
+}

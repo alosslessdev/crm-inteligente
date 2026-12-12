@@ -4,11 +4,12 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Iterator
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 from sqlalchemy.types import TypeDecorator
 
 from .config import settings
+from .migrations import ensure_schema
 
 try:  # pgvector es opcional: sin él se usa JSON (SQLite / pruebas)
     from pgvector.sqlalchemy import Vector
@@ -38,6 +39,17 @@ def now() -> datetime:
 
 class Base(DeclarativeBase):
     pass
+
+
+class ChannelState(Base):
+    """Estado por canal (por ejemplo el último `historyId` procesado de Gmail)."""
+    __tablename__ = "channel_state"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    channel: Mapped[str] = mapped_column(String(40), index=True)
+    key: Mapped[str] = mapped_column(String(60))
+    value: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    __table_args__ = (UniqueConstraint("channel", "key"),)
 
 
 class User(Base):
@@ -91,6 +103,9 @@ class Message(Base):
     category: Mapped[str | None] = mapped_column(String(60), nullable=True)
     priority: Mapped[str | None] = mapped_column(String(20), nullable=True)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    provider_message_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    thread_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    subject: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
 
 
@@ -168,16 +183,11 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 
 def init_db() -> None:
+    """Crea el esquema base. Los cambios incrementales los aplica `bootstrap.align_embeddings`."""
     if engine.dialect.name == "postgresql":
         with engine.begin() as connection:
             connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(engine)
-    if engine.dialect.name == "postgresql" and Vector is not None:
-        with engine.begin() as connection:
-            connection.execute(text(
-                "CREATE INDEX IF NOT EXISTS knowledge_docs_embedding_idx "
-                "ON knowledge_docs USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100)"
-            ))
 
 
 def uses_pgvector() -> bool:

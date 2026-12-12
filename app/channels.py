@@ -1,21 +1,47 @@
 """Adaptadores de canal: normalizan mensajes entrantes y entregan respuestas salientes.
 
 Cada adaptador traduce el payload del proveedor a `InboundMessage` y, si hay credenciales
-configuradas, envía la respuesta por la API del proveedor. Sin credenciales el envío se
-reporta como omitido y la conversación queda registrada en el CRM.
+configuradas, envía la respuesta por la API del proveedor. `build_request()` separa la
+construcción de la petición HTTP del envío, para poder verificarla sin red.
 """
 from __future__ import annotations
 
 import base64
 import json
+import logging
 from dataclasses import dataclass, field
 
 import httpx
 
 from .config import settings
 
+logger = logging.getLogger(__name__)
+
 GRAPH_API = "https://graph.facebook.com/v20.0"
 GMAIL_API = "https://gmail.googleapis.com/gmail/v1"
+
+
+class ChannelStateStore:
+    """Estado persistente por canal (por ejemplo el último `historyId` de Gmail)."""
+
+    def __init__(self, reader=None, writer=None) -> None:
+        self.reader = reader or (lambda channel, key: "")
+        self.writer = writer or (lambda channel, key, value: None)
+
+    def read(self, channel: str, key: str) -> str:
+        return self.reader(channel, key) or ""
+
+    def write(self, channel: str, key: str, value: str) -> None:
+        self.writer(channel, key, value)
+
+
+state_store = ChannelStateStore()
+
+
+def bind_state_store(reader, writer) -> None:
+    """Conecta el almacén de estado con la base de datos (lo llama el arranque de la API)."""
+    state_store.reader = reader
+    state_store.writer = writer
 
 
 @dataclass
@@ -24,6 +50,9 @@ class InboundMessage:
     text: str
     contact: dict = field(default_factory=dict)
     channel: str = "web"
+    provider_message_id: str = ""
+    thread_id: str = ""
+    subject: str = ""
 
 
 @dataclass
@@ -55,11 +84,40 @@ class ChannelAdapter:
             messages.append(InboundMessage(
                 external_id=external_id, text=text,
                 contact=dict(item.get("contact") or {}), channel=self.name,
+                provider_message_id=str(item.get("provider_message_id") or external_id),
+                thread_id=str(item.get("thread_id") or ""),
+                subject=str(item.get("subject") or ""),
             ))
         return messages
 
-    def send(self, contact: dict, text: str) -> Delivery:
-        return Delivery(False, "envío no configurado para este canal")
+    def build_request(self, contact: dict, text: str, context: dict | None = None) -> dict | None:
+        """Petición HTTP de salida; None si el canal no tiene API configurada."""
+        return None
+
+    def send(self, contact: dict, text: str, context: dict | None = None) -> Delivery:
+        request = self.build_request(contact, text, context)
+        if request is None:
+            return Delivery(False, "envío no configurado para este canal")
+        try:
+            response = httpx.request(
+                request["method"], request["url"], headers=request.get("headers") or {},
+                json=request.get("json"), timeout=15,
+            )
+            response.raise_for_status()
+            return Delivery(True, f"enviado ({response.status_code}): {_message_id(response.json())}")
+        except httpx.HTTPError as exc:
+            return Delivery(False, f"error de {self.provider}: {exc}")
+
+
+def _message_id(payload: dict) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    if payload.get("id"):
+        return str(payload["id"])
+    messages = payload.get("messages") or []
+    if messages and isinstance(messages[0], dict):
+        return str(messages[0].get("id", ""))
+    return ""
 
 
 class GenericAdapter(ChannelAdapter):
@@ -90,37 +148,59 @@ class WhatsAppAdapter(ChannelAdapter):
                     if not text:
                         continue
                     wa_id = str(item.get("from") or "")
+                    identifier = str(item.get("id") or "")
                     messages.append(InboundMessage(
-                        external_id=str(item.get("id") or ""),
-                        text=text,
+                        external_id=identifier, text=text,
                         contact={"name": profiles.get(wa_id, ""), "whatsapp": wa_id, "channel": "whatsapp"},
-                        channel="whatsapp",
+                        channel="whatsapp", provider_message_id=identifier,
                     ))
         return messages
 
-    def send(self, contact: dict, text: str) -> Delivery:
+    def build_request(self, contact: dict, text: str, context: dict | None = None) -> dict | None:
         if not (settings.whatsapp_token and settings.whatsapp_phone_id):
-            return Delivery(False, "credenciales de WhatsApp no configuradas")
-        recipient = contact.get("whatsapp") or contact.get("phone") or ""
+            return None
+        recipient = str(contact.get("whatsapp") or contact.get("phone") or "")
         if not recipient:
-            return Delivery(False, "el contacto no tiene número de WhatsApp")
-        try:
-            response = httpx.post(
-                f"{GRAPH_API}/{settings.whatsapp_phone_id}/messages",
-                headers={"Authorization": f"Bearer {settings.whatsapp_token}"},
-                json={"messaging_product": "whatsapp", "to": recipient.lstrip("+"),
-                      "type": "text", "text": {"body": text}},
-                timeout=10,
-            )
-            response.raise_for_status()
-            return Delivery(True, f"enviado a {recipient}")
-        except httpx.HTTPError as exc:
-            return Delivery(False, f"error de WhatsApp: {exc}")
+            return None
+        return {
+            "url": f"{GRAPH_API}/{settings.whatsapp_phone_id}/messages",
+            "method": "POST",
+            "headers": {"Authorization": f"Bearer {settings.whatsapp_token}"},
+            "json": {
+                "messaging_product": "whatsapp",
+                "to": recipient.lstrip("+"),
+                "type": "text",
+                "text": {"body": text},
+            },
+        }
 
 
 class GmailAdapter(ChannelAdapter):
     name = "email"
     provider = "Gmail API (Pub/Sub push)"
+
+    def __init__(self) -> None:
+        # Último historyId procesado: `users.history.list` exige `startHistoryId` y devuelve los
+        # registros posteriores. Se guarda en memoria y también en el almacén de estado, para que
+        # un reinicio no pierda el correo pendiente.
+        self.last_history_id: str = ""
+
+    def _start_history_id(self) -> str:
+        if self.last_history_id:
+            return self.last_history_id
+        stored = state_store.read("email", "last_history_id")
+        if stored:
+            self.last_history_id = stored
+        return self.last_history_id
+
+    def _remember_history_id(self, value: str) -> None:
+        if not value:
+            return
+        self.last_history_id = value
+        try:
+            state_store.write("email", "last_history_id", value)
+        except Exception as exc:  # el estado es una ayuda, no debe romper la atención
+            logger.warning("no se pudo guardar el historyId de Gmail: %s", exc)
 
     def parse(self, payload: dict) -> list[InboundMessage]:
         if "text" in payload and "external_id" in payload:
@@ -136,49 +216,126 @@ class GmailAdapter(ChannelAdapter):
             return []
         return self._fetch_messages(str(data.get("historyId", "")))
 
-    def _fetch_messages(self, history_id: str) -> list[InboundMessage]:
+    def _fetch_messages(self, notification_history_id: str) -> list[InboundMessage]:
         headers = {"Authorization": f"Bearer {settings.gmail_token}"}
-        messages: list[InboundMessage] = []
+        start_history_id = self._start_history_id()
+        ids: set[str] = set()
+        latest_history_id = notification_history_id
         try:
-            history = httpx.get(f"{GMAIL_API}/users/me/history", headers=headers,
-                                params={"historyId": history_id, "historyTypes": "messageAdded"},
-                                timeout=10).json()
-            ids = {item["message"]["id"] for item in history.get("history", []) if item.get("messages")}
+            if start_history_id:
+                response = httpx.get(f"{GMAIL_API}/users/me/history", headers=headers,
+                                    params={"historyTypes": "messageAdded",
+                                            "startHistoryId": start_history_id}, timeout=10)
+                if response.status_code == 404:
+                    # El historial expiró: Gmail pide una sincronización completa.
+                    logger.warning("historyId %s caducado: sincronización completa", start_history_id)
+                    return self._fetch_recent_messages(headers)
+                response.raise_for_status()
+                history = response.json()
+                for item in history.get("history", []) or []:
+                    for added in item.get("messagesAdded", []) or []:
+                        message_id = (added.get("message") or {}).get("id")
+                        if message_id:
+                            ids.add(str(message_id))
+                    for message in item.get("messages", []) or []:
+                        if message.get("id"):
+                            ids.add(str(message["id"]))
+                latest_history_id = str(history.get("historyId") or notification_history_id or "")
+            else:
+                # Arranque en frío: sin historyId guardado se sincroniza la bandeja reciente.
+                logger.info("sin historyId previo: se sincroniza la bandeja reciente de Gmail")
+                return self._fetch_recent_messages(headers, notification_history_id)
+
+            messages = []
             for message_id in list(ids)[:5]:
-                raw = httpx.get(f"{GMAIL_API}/users/me/messages/{message_id}", headers=headers,
-                                params={"format": "full"}, timeout=10).json()
-                headers_map = {h["name"].lower(): h["value"] for h in raw.get("payload", {}).get("headers", [])}
-                sender = headers_map.get("from", "")
-                email = sender.split("<")[-1].rstrip(">").strip() if "<" in sender else sender
-                body = _gmail_body(raw.get("payload", {})) or raw.get("snippet", "")
-                if not body.strip():
+                raw = self._fetch_message(headers, message_id)
+                if raw is None:
                     continue
-                messages.append(InboundMessage(
-                    external_id=headers_map.get("message-id", message_id),
-                    text=body.strip(),
-                    contact={"name": sender.split("<")[0].strip().strip('"'), "email": email, "channel": "email"},
-                    channel="email",
-                ))
-        except httpx.HTTPError:
+                inbound = self._to_inbound(raw, message_id)
+                if inbound is not None:
+                    messages.append(inbound)
+            self._remember_history_id(latest_history_id)
+            return messages
+        except httpx.HTTPError as exc:
+            logger.error("error de la API de Gmail: %s", exc)
             return []
+        except (KeyError, ValueError, TypeError) as exc:
+            logger.error("respuesta inesperada de Gmail: %s", exc)
+            return []
+
+    def _fetch_message(self, headers: dict, message_id: str) -> dict | None:
+        response = httpx.get(f"{GMAIL_API}/users/me/messages/{message_id}", headers=headers,
+                             params={"format": "full"}, timeout=10)
+        response.raise_for_status()
+        return response.json()
+
+    def _fetch_recent_messages(self, headers: dict, notification_history_id: str = "") -> list[InboundMessage]:
+        listing = httpx.get(f"{GMAIL_API}/users/me/messages", headers=headers,
+                            params={"q": "in:inbox", "maxResults": 5}, timeout=10)
+        listing.raise_for_status()
+        ids = [str(item.get("id")) for item in listing.json().get("messages", []) or [] if item.get("id")]
+        messages = []
+        for message_id in ids:
+            raw = self._fetch_message(headers, message_id)
+            if raw is None:
+                continue
+            inbound = self._to_inbound(raw, message_id)
+            if inbound is not None:
+                messages.append(inbound)
+        self._remember_history_id(notification_history_id)
         return messages
 
-    def send(self, contact: dict, text: str) -> Delivery:
+    def _to_inbound(self, raw: dict, message_id: str) -> InboundMessage | None:
+        headers_map = {h["name"].lower(): h["value"] for h in raw.get("payload", {}).get("headers", [])}
+        sender = headers_map.get("from", "")
+        email = sender.split("<")[-1].rstrip(">").strip() if "<" in sender else sender
+        body = _gmail_body(raw.get("payload", {})) or raw.get("snippet", "")
+        if not body.strip():
+            return None
+        message_id_header = headers_map.get("message-id", message_id)
+        return InboundMessage(
+            external_id=message_id_header,
+            text=body.strip(),
+            contact={"name": sender.split("<")[0].strip().strip('"'), "email": email, "channel": "email"},
+            channel="email",
+            provider_message_id=message_id_header,
+            thread_id=str(raw.get("threadId", "")),
+            subject=headers_map.get("subject", ""),
+        )
+
+    def build_request(self, contact: dict, text: str, context: dict | None = None) -> dict | None:
         if not settings.gmail_token:
-            return Delivery(False, "credenciales de Gmail no configuradas")
-        recipient = contact.get("email") or ""
+            return None
+        recipient = str(contact.get("email") or "")
         if not recipient:
-            return Delivery(False, "el contacto no tiene correo electrónico")
-        raw = f"To: {recipient}\r\nSubject: Respuesta de soporte\r\n\r\n{text}".encode()
-        encoded = base64.urlsafe_b64encode(raw).decode()
-        try:
-            response = httpx.post(f"{GMAIL_API}/users/me/messages/send",
-                                  headers={"Authorization": f"Bearer {settings.gmail_token}"},
-                                  json={"raw": encoded}, timeout=10)
-            response.raise_for_status()
-            return Delivery(True, f"enviado a {recipient}")
-        except httpx.HTTPError as exc:
-            return Delivery(False, f"error de Gmail: {exc}")
+            return None
+        context = context or {}
+        subject = context.get("subject") or "Respuesta de soporte"
+        raw = _gmail_mime(
+            recipient, subject, text,
+            in_reply_to=context.get("in_reply_to"),
+            references=context.get("references") or context.get("in_reply_to"),
+        )
+        body: dict = {"raw": raw}
+        if context.get("thread_id"):
+            body["threadId"] = context["thread_id"]
+        return {
+            "url": f"{GMAIL_API}/users/me/messages/send",
+            "method": "POST",
+            "headers": {"Authorization": f"Bearer {settings.gmail_token}"},
+            "json": body,
+        }
+
+
+def _gmail_mime(to: str, subject: str, body: str, in_reply_to: str | None = None,
+               references: str | None = None) -> str:
+    headers = [f"To: {to}", f"Subject: {subject}"]
+    if in_reply_to:
+        headers.append(f"In-Reply-To: {in_reply_to}")
+    if references:
+        headers.append(f"References: {references}")
+    raw = "\r\n".join(headers) + "\r\n\r\n" + body
+    return base64.urlsafe_b64encode(raw.encode()).decode()
 
 
 def _gmail_body(part: dict) -> str:
@@ -210,5 +367,5 @@ def get_adapter(channel: str) -> ChannelAdapter:
     return adapter
 
 
-def deliver(channel: str, contact: dict, text: str) -> Delivery:
-    return get_adapter(channel).send(contact, text)
+def deliver(channel: str, contact: dict, text: str, context: dict | None = None) -> Delivery:
+    return get_adapter(channel).send(contact, text, context)

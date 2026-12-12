@@ -33,6 +33,13 @@ class Settings:
         self.rag_min_score = float(os.getenv("RAG_MIN_SCORE", "0.16"))
         self.vector_dim = int(os.getenv("VECTOR_DIM", "256"))
 
+        # Embeddings de la base de conocimiento: auto | ollama | openai | hash
+        self.embeddings_backend = os.getenv("EMBEDDINGS_BACKEND", "auto").lower()
+        self.embeddings_model = os.getenv("EMBEDDINGS_MODEL", "")
+        self.embeddings_base_url = os.getenv("EMBEDDINGS_BASE_URL", "").rstrip("/")
+        self.embeddings_api_key = os.getenv("EMBEDDINGS_API_KEY", "")
+        self.embeddings_timeout = float(os.getenv("EMBEDDINGS_TIMEOUT", "30"))
+
         # Colas y eventos: Redis para procesar mensajes entrantes y difundir respuestas.
         self.redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
         self.queue_backend = os.getenv("QUEUE_BACKEND", "redis").lower()  # redis|sync

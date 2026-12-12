@@ -23,8 +23,10 @@ import redis  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
 from app import rag  # noqa: E402
+from app.bootstrap import align_embeddings  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.db import Base, Contact, Conversation, Message, SessionLocal, engine, init_db, uses_pgvector  # noqa: E402
+from app.embeddings import embeddings  # noqa: E402
 from app.events import bus  # noqa: E402
 from app.queue import queue  # noqa: E402
 from app.worker import run_once  # noqa: E402
@@ -34,6 +36,7 @@ from app.worker import run_once  # noqa: E402
 def infrastructure():
     Base.metadata.drop_all(engine)
     init_db()
+    align_embeddings()
     queue.connect()
     bus.connect()
     queue.clear()
@@ -50,6 +53,11 @@ def test_pgvector_extension_index_and_column():
             "SELECT udt_name FROM information_schema.columns "
             "WHERE table_name = 'knowledge_docs' AND column_name = 'embedding'")).scalar()
         assert column_type == "vector"
+        dimension = db.execute(text(
+            "SELECT format_type(a.atttypid, a.atttypmod) FROM pg_attribute a "
+            "JOIN pg_class c ON c.oid = a.attrelid "
+            "WHERE c.relname = 'knowledge_docs' AND a.attname = 'embedding'")).scalar()
+        assert dimension == f"vector({embeddings.dimension})"
         index = db.execute(text(
             "SELECT indexname FROM pg_indexes WHERE tablename = 'knowledge_docs' "
             "AND indexname = 'knowledge_docs_embedding_idx'")).scalar()

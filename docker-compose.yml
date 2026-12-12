@@ -1,3 +1,14 @@
+# CRM inteligente con JEV sobre opencode.
+#
+# Todos los servicios comparten la imagen del Dockerfile (build: .).
+#   docker compose up --build
+#
+# Variables: se leen de .env (ver .env.example) o del entorno.
+#
+# NOTA DE RED: el modelo gratuito de opencode (opencode/deepseek-v4.1-flash-free)
+# se accede POR RED desde el contenedor (https hacia el proveedor del modelo).
+# El contenedor necesita salida a Internet; el host NO necesita estar en la misma red.
+
 services:
   postgres:
     image: pgvector/pgvector:pg17
@@ -5,7 +16,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-crm}
       POSTGRES_DB: ${POSTGRES_DB:-crm}
     ports:
-      - "5432:5432"
+      # Puerto publicado en el host. Cámbialo (POSTGRES_PORT) si el 5432 ya está ocupado.
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -17,7 +29,8 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      # Puerto publicado en el host. Cámbialo (REDIS_PORT) si el 6379 ya está ocupado.
+      - "${REDIS_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -25,16 +38,23 @@ services:
       retries: 10
 
   crm:
-    build: .
+    build:
+      context: .
     ports:
-      - "8000:8000"
+      # Puerto publicado en el host para la API. Cámbialo (API_PORT) si el 8000 está ocupado.
+      - "${API_PORT:-8000}:8000"
     environment:
       - DATABASE_URL=postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-crm}@postgres:5432/${POSTGRES_DB:-crm}
       - REDIS_URL=redis://redis:6379/0
       - QUEUE_BACKEND=redis
       - SECRET_KEY=${SECRET_KEY:-cambiar-esta-clave-en-produccion}
-      - JEV_ENGINE=${JEV_ENGINE:-openai}
+      # Motor de inferencia de JEV: opencode (CLI) por defecto.
+      - JEV_ENGINE=${JEV_ENGINE:-opencode}
       - JEV_MODEL=${JEV_MODEL:-opencode/deepseek-v4.1-flash-free}
+      # Binario instalado en la imagen y ruta de trabajo (cache de opencode).
+      - OPENCODE_BIN=${OPENCODE_BIN:-/root/.opencode/bin/opencode}
+      - OPENCODE_WORKDIR=${OPENCODE_WORKDIR:-/app/data/opencode}
+      # Motor alternativo compatible con OpenAI (Ollama, vLLM, OpenAI...).
       - LLM_BASE_URL=${LLM_BASE_URL:-}
       - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_MODEL=${LLM_MODEL:-gpt-4o-mini}
@@ -45,7 +65,13 @@ services:
       - GMAIL_TOKEN=${GMAIL_TOKEN:-}
       - CHANNEL_WEBHOOK_TOKEN=${CHANNEL_WEBHOOK_TOKEN:-}
     volumes:
+      # Datos de la aplicacion (SQLite local y cache de trabajo de opencode).
       - crm_data:/app/data
+      # Cache de opencode (binario/configuracion persistentes entre despliegues).
+      - opencode_cache:/root/.opencode
+    # Permite alcanzar servicios del host (p. ej. Ollama en LLM_BASE_URL).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
@@ -54,20 +80,35 @@ services:
     restart: unless-stopped
 
   worker:
-    build: .
+    build:
+      context: .
     command: ["python", "-m", "app.worker"]
     environment:
       - DATABASE_URL=postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-crm}@postgres:5432/${POSTGRES_DB:-crm}
       - REDIS_URL=redis://redis:6379/0
       - QUEUE_BACKEND=redis
       - SECRET_KEY=${SECRET_KEY:-cambiar-esta-clave-en-produccion}
-      - JEV_ENGINE=${JEV_ENGINE:-openai}
+      # El worker tambien clasifica con JEV: mismo motor y mismo modelo.
+      - JEV_ENGINE=${JEV_ENGINE:-opencode}
       - JEV_MODEL=${JEV_MODEL:-opencode/deepseek-v4.1-flash-free}
+      - OPENCODE_BIN=${OPENCODE_BIN:-/root/.opencode/bin/opencode}
+      - OPENCODE_WORKDIR=${OPENCODE_WORKDIR:-/app/data/opencode}
       - LLM_BASE_URL=${LLM_BASE_URL:-}
       - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_MODEL=${LLM_MODEL:-gpt-4o-mini}
     volumes:
       - crm_data:/app/data
+      - opencode_cache:/root/.opencode
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # El worker no sirve HTTP: hereda el healthcheck de la imagen (que consulta
+    # la API) y por eso se sustituye por una comprobación del propio proceso.
+    healthcheck:
+      test: ["CMD-SHELL", "tr '\\0' ' ' < /proc/1/cmdline | grep -q 'app.worker'"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
     depends_on:
       postgres:
         condition: service_healthy
@@ -76,5 +117,8 @@ services:
     restart: unless-stopped
 
 volumes:
+  # Datos de la aplicacion y cache de trabajo de opencode (/app/data).
   crm_data:
+  # Cache de opencode (~/.opencode): persiste configuracion y credenciales.
+  opencode_cache:
   pg_data:

@@ -75,11 +75,17 @@ ninguna herramienta escribe fuera de las tablas del CRM.
 
 ## Canales
 
-`app/channels.py` define adaptadores con tres responsabilidades: verificar el webhook
-(`hub.challenge` de WhatsApp), normalizar el payload del proveedor a `InboundMessage` y enviar la
-respuesta por la API del proveedor cuando hay credenciales. Un payload normalizado
-(`external_id`, `text`, `contact`) funciona en cualquier canal, de modo que añadir un canal nuevo
-es registrar un adaptador en `ADAPTERS`.
+`app/channels.py` define adaptadores con cuatro responsabilidades: verificar el webhook
+(`hub.challenge` de WhatsApp), normalizar el payload del proveedor a `InboundMessage`, construir
+la petición de salida (`build_request`, verificable sin red) y enviar la respuesta cuando hay
+credenciales. Un payload normalizado (`external_id`, `text`, `contact`) funciona en cualquier
+canal, de modo que añadir un canal nuevo es registrar un adaptador en `ADAPTERS`.
+
+El correo mantiene el hilo: el `Message-ID` y el `threadId` entrantes se guardan en
+`messages.provider_message_id` y `messages.thread_id`, y la respuesta se envía con
+`In-Reply-To`, `References` y `threadId`. El estado por canal (el último `historyId` de Gmail)
+persiste en la tabla `channel_state`, de modo que un reinicio no pierde el punto de partida y el
+adaptador recurre a una sincronización de la bandeja reciente cuando el historial caducó.
 
 ## Pipeline de atención
 
@@ -107,6 +113,30 @@ es registrar un adaptador en `ADAPTERS`.
 `tests/test_crm.py` cubre el pipeline con un modelo simulado y, con `JEV_INTEGRATION=1`, con
 opencode real. Para el informe final se recomienda un conjunto de 30–50 mensajes etiquetados y
 reportar precisión por intención, matriz de confusión y tasa de escalado por umbral.
+
+## Embeddings y base vectorial
+
+`app/embeddings.py` resuelve el motor: `ollama` (por defecto si hay un servidor local), `openai`
+(API compatible) o `hash` (respaldo determinista sin red). `bootstrap.align_embeddings()` sondea la
+dimensión del modelo al arrancar y, si no coincide con la columna `vector(N)`, la recrea y
+recalcula los embeddings; `scripts/reindex_embeddings.py` hace lo mismo de forma explícita.
+
+Con embeddings reales la recuperación es semántica: "quiero devolver el producto y que me
+devuelvan el dinero" encuentra *Política de devoluciones* (0.71), algo imposible con el respaldo
+léxico basado en hashing.
+
+## Migraciones de esquema
+
+`create_all()` no altera tablas existentes, así que `app/migrations.py` aplica los cambios
+incrementales: columnas `provider_message_id`, `thread_id` y `subject` en `messages`, y el
+cambio de dimensión de `knowledge_docs.embedding` (con recreación del índice ivfflat).
+
+## Evaluación de JEV
+
+`app/evaluation.py` + `data/evaluation/jev_dataset.jsonl` (40 mensajes etiquetados) miden la
+calidad del clasificador: precisión, recall y F1 por intención, matriz de confusión, métricas de
+escalado y barrido de umbrales. El CLI `scripts/evaluate_jev.py` escribe informes JSON y Markdown
+en `reports/`.
 
 ## Base vectorial (pgvector)
 

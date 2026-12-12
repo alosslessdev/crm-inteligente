@@ -13,6 +13,7 @@ os.environ["JEV_ENGINE"] = "heuristico"
 os.environ["OPENCODE_WORKDIR"] = os.path.join(_TMP, "opencode")
 if os.getenv("CRM_INFRA") != "1":
     os.environ["QUEUE_BACKEND"] = "sync"
+    os.environ["EMBEDDINGS_BACKEND"] = "hash"
     os.environ.pop("DATABASE_URL", None)
     os.environ.pop("REDIS_URL", None)
 

@@ -6,6 +6,7 @@ import logging
 import sys
 import time
 
+from . import bootstrap
 from .config import settings
 from .db import Contact, Conversation, SessionLocal, init_db
 from .events import bus
@@ -22,7 +23,10 @@ async def _process(job: dict) -> dict:
         if contact is None or conversation is None:
             raise ValueError("contacto o conversación inexistente")
         return await process_inbound(db, contact, job["text"], job["channel"],
-                                     job.get("external_id"), conversation)
+                                     job.get("external_id"), conversation,
+                                     provider_message_id=job.get("provider_message_id", ""),
+                                     thread_id=job.get("thread_id", ""),
+                                     subject=job.get("subject", ""))
 
 
 def process_job(job: dict) -> dict:
@@ -52,7 +56,7 @@ def run_once(timeout: int = 5) -> dict | None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    init_db()
+    bootstrap.initialize_app()
     if not queue.connect() or not bus.connect():
         logger.error("Redis no disponible: el worker no puede iniciar")
         sys.exit(1)

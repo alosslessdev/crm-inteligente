@@ -1,0 +1,8 @@
+{
+  "message": {
+    "data": "eyJlbWFpbEFkZHJlc3MiOiJzb3BvcnRlQGNybS1kZW1vLmNvbSIsImhpc3RvcnlJZCI6Ijk4NzY1NDMyMTAifQ==",
+    "messageId": "2070443601311540",
+    "publishTime": "2025-06-09T12:00:00.000Z"
+  },
+  "subscription": "projects/crm-demo/subscriptions/gmail-push"
+}

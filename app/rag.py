@@ -1,57 +1,17 @@
 """Recuperación aumentada (RAG) sobre la base de conocimiento.
 
-Embeddings deterministas: TF-IDF disperso con hashing (256 dimensiones por defecto), sin
-depender de un modelo de embeddings externo. El almacenamiento y la búsqueda usan **pgvector**
-en PostgreSQL (distancia coseno con índice ivfflat) y JSON + coseno en Python en SQLite.
+Los embeddings los produce `app/embeddings.py` (Ollama, API compatible con OpenAI o el respaldo
+determinista con hashing). El almacenamiento y la búsqueda usan **pgvector** en PostgreSQL
+(distancia coseno con índice ivfflat) y coseno en Python sobre JSON en SQLite.
 """
 from __future__ import annotations
-
-import hashlib
-import math
-import re
-from collections import Counter
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import KnowledgeDoc, Vector
-from .jev import normalize
-
-DIM = settings.vector_dim
-TOKEN_RE = re.compile(r"[a-z0-9áéíóúñ]+")
-
-
-def tokens(text_value: str) -> list[str]:
-    return TOKEN_RE.findall(normalize(text_value))
-
-
-def vectorize(text_value: str, idf: dict[str, float]) -> list[float]:
-    counts = Counter(tokens(text_value))
-    vector = [0.0] * DIM
-    for token, count in counts.items():
-        digest = hashlib.sha1(token.encode()).digest()
-        bucket = int.from_bytes(digest[:2], "big") % DIM
-        sign = 1.0 if digest[2] % 2 == 0 else -1.0
-        vector[bucket] += sign * (1.0 + math.log(count)) * idf.get(token, 1.0)
-    norm = math.sqrt(sum(value * value for value in vector))
-    return [value / norm for value in vector] if norm else vector
-
-
-def build_idf(documents: list[KnowledgeDoc]) -> dict[str, float]:
-    total = len(documents)
-    frequency: Counter[str] = Counter()
-    for document in documents:
-        frequency.update(set(tokens(document.title + " " + document.content)))
-    return {token: math.log((1 + total) / (1 + count)) + 1.0 for token, count in frequency.items()}
-
-
-def rebuild_index(db: Session) -> None:
-    documents = db.query(KnowledgeDoc).all()
-    idf = build_idf(documents)
-    for document in documents:
-        document.embedding = vectorize(document.title + " " + document.content, idf)
-    db.commit()
+from .embeddings import EmbeddingsError, embeddings
 
 
 def cosine(left: list[float], right: list[float]) -> float:
@@ -69,6 +29,27 @@ def _vector_literal(vector: list[float]) -> str:
     return "[" + ",".join(f"{value:.8f}" for value in vector) + "]"
 
 
+def _documents_text(documents: list[KnowledgeDoc]) -> list[str]:
+    return [f"{document.title} {document.content}" for document in documents]
+
+
+def rebuild_index(db: Session) -> None:
+    """Recalcula los embeddings de la base de conocimiento con el motor configurado."""
+    documents = db.query(KnowledgeDoc).all()
+    texts = _documents_text(documents)
+    embeddings.fit(texts)
+    vectors = embeddings.embed(texts) if texts else []
+    if vectors and len(vectors[0]) != settings.vector_dim:
+        raise EmbeddingsError(
+            f"el motor de embeddings devuelve {len(vectors[0])} dimensiones y la columna es "
+            f"vector({settings.vector_dim}). Ejecuta scripts/reindex_embeddings.py --recreate "
+            f"--dimension {len(vectors[0])} para recrear la columna y recalcular."
+        )
+    for document, vector in zip(documents, vectors):
+        document.embedding = vector
+    db.commit()
+
+
 def retrieve(db: Session, query: str, k: int = 3) -> list[tuple[KnowledgeDoc, float]]:
     documents = db.query(KnowledgeDoc).all()
     if not documents:
@@ -76,8 +57,10 @@ def retrieve(db: Session, query: str, k: int = 3) -> list[tuple[KnowledgeDoc, fl
     if any(document.embedding is None or len(document.embedding) == 0 for document in documents):
         rebuild_index(db)
         documents = db.query(KnowledgeDoc).all()
-    idf = build_idf(documents)
-    query_vector = vectorize(query, idf)
+    if embeddings.backend == "hash" and not embeddings.idf:
+        embeddings.fit(_documents_text(documents))
+
+    query_vector = embeddings.embed_one(query)
 
     if using_pgvector(db):
         rows = db.execute(
