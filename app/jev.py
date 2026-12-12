@@ -107,8 +107,24 @@ def _normalize_output(data: dict) -> dict:
     }
 
 
-def escalation_policy(classification: dict) -> bool:
-    """Regla única de derivación a humano."""
+def escalation_policy(classification: dict, clef_probability_threshold: float | None = None) -> bool:
+    """Regla única de derivación a humano.
+
+    Con un modelo de decisiones (Clef) la probabilidad de la pregunta "¿hace falta una
+    persona?" decide el escalado; el umbral se puede mover para calibrarlo. `None` usa
+    `settings.clef_escalation_probability`.
+    """
+    probability = classification.get("probabilidad_escalado")
+    if probability is not None:
+        threshold = (settings.clef_escalation_probability
+                     if clef_probability_threshold is None else clef_probability_threshold)
+        if float(probability) >= threshold:
+            return True
+        return (
+            classification["intent"] in ESCALATE_INTENTS
+            or classification["agente_sugerido"] == "humano"
+            or classification["confidence"] < settings.escalation_confidence
+        )
     return (
         classification["intent"] in ESCALATE_INTENTS
         or classification["agente_sugerido"] == "humano"

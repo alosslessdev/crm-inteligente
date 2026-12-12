@@ -188,8 +188,8 @@ def _validate_labels(data: dict, number: int, target: Path) -> None:
 def _classify_item(item: dict) -> dict:
     """Clasifica un caso del dataset con JEV."""
     texto = str(item.get("texto", ""))
-    canal = item.get("canal") or "web"
-    nombre = item.get("nombre") or ""
+    canal = item.get("canal", "web")
+    nombre = item.get("nombre", "")
     try:
         result = jev.classify(texto, channel=canal, contact_name=nombre)
     except Exception as exc:  # pragma: no cover - red de seguridad
@@ -249,6 +249,7 @@ def evaluate(
         base_threshold = settings.escalation_confidence if threshold is None else float(threshold)
         predicted_escalations = _predict_escalations(predictions, base_threshold)
         sweep = _build_sweep(predictions, items, predicted_escalations, base_threshold)
+        noul_sweep = _build_noul_sweep(predictions, items)
 
     real_intents = [str(item.get("intent", "consulta_general")) for item in items]
     predicted_intents = [str(pred["intent"]) for pred in predictions]
@@ -319,6 +320,7 @@ def evaluate(
             "tasa_escalado": _round(_safe_div(sum(1 for p in predicted_escalations if p), total)),
         },
         "umbrales": sweep,
+        "umbrales_escalado_noul": noul_sweep,
         "errores": errors,
         "fuente": {
             "motor": motor,
@@ -361,6 +363,44 @@ def _per_intent_metrics(real_intents: list[str], predicted_intents: list[str]) -
             "fn": fn,
         }
     return metrics
+
+
+def _build_noul_sweep(predictions: list[dict], items: list[dict]) -> list[dict]:
+    """Barrido del umbral de probabilidad `noul` (modelos de decisiones como Clef).
+
+    Solo tiene sentido si el clasificador devuelve `probabilidad_escalado`, es decir, si el
+    motor es un modelo de decisiones. Con otros motores devuelve una lista vacía.
+    """
+    if not any(pred.get("probabilidad_escalado") is not None for pred in predictions):
+        return []
+    total = len(items)
+    real_intents = [str(item.get("intent", "consulta_general")) for item in items]
+    predicted_intents = [str(pred["intent"]) for pred in predictions]
+    real_escalations = [bool(item.get("escalado", False)) for item in items]
+    sweep: list[dict] = []
+    for threshold in [round(0.30 + 0.05 * index, 2) for index in range(14)]:
+        predicted = [
+            bool(jev.escalation_policy(pred, clef_probability_threshold=threshold))
+            for pred in predictions
+        ]
+        tp = sum(1 for r, p in zip(real_escalations, predicted) if r and p)
+        fp = sum(1 for r, p in zip(real_escalations, predicted) if not r and p)
+        fn = sum(1 for r, p in zip(real_escalations, predicted) if r and not p)
+        binary = _binary_metrics(tp, fp, fn)
+        correctos = sum(
+            1
+            for ri, pi, re_, pe in zip(real_intents, predicted_intents, real_escalations, predicted)
+            if ri == pi and re_ == pe
+        )
+        sweep.append({
+            "umbral": _round(threshold),
+            "tasa_escalado": _round(_safe_div(sum(1 for p in predicted if p), total)),
+            "precision_escalado": binary["precision"],
+            "recall_escalado": binary["recall"],
+            "f1_escalado": binary["f1"],
+            "accuracy": _round(_safe_div(correctos, total)),
+        })
+    return sweep
 
 
 def _build_sweep(
@@ -496,6 +536,27 @@ def render_markdown(report: dict) -> str:
     parts.append(_table(
         ["Umbral", "Tasa escalado", "Precisión", "Recall", "F1", "Accuracy"], rows
     ))
+
+    noul_sweep = report.get("umbrales_escalado_noul") or []
+    if noul_sweep:
+        parts.append("\n## Barrido del umbral de probabilidad `noul` (modelos de decisiones)\n")
+        parts.append(
+            "Es el umbral que compara la probabilidad de «¿hace falta una persona?» con "
+            "`CLEF_ESCALATION_PROBABILITY`; es distinto del umbral de confianza anterior.\n"
+        )
+        rows = []
+        for entry in noul_sweep:
+            rows.append([
+                _fmt(entry.get("umbral", 0.0)),
+                _fmt(entry.get("tasa_escalado", 0.0)),
+                _fmt(entry.get("precision_escalado", 0.0)),
+                _fmt(entry.get("recall_escalado", 0.0)),
+                _fmt(entry.get("f1_escalado", 0.0)),
+                _fmt(entry.get("accuracy", 0.0)),
+            ])
+        parts.append(_table(
+            ["Umbral noul", "Tasa escalado", "Precisión", "Recall", "F1", "Accuracy"], rows
+        ))
 
     parts.append(f"\n## Errores ({len(errors)})\n")
     if errors:

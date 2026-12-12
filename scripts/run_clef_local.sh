@@ -5,8 +5,14 @@
 # servidor. Nunca borra datos del usuario.
 #
 #   scripts/run_clef_local.sh                 # descarga (si falta), compila (si falta) y arranca
+#   scripts/run_clef_local.sh --gpu           # fuerza la build con CUDA (si existe, la usa)
+#   scripts/run_clef_local.sh --cpu           # fuerza la build solo CPU
 #   scripts/run_clef_local.sh --skip-download # arranca sin volver a descargar
 #   scripts/run_clef_local.sh --stop          # detiene el servidor
+#
+# Variables de entorno para el CRM (el script las imprime al arrancar):
+#   CLEF_BASE_URL=http://127.0.0.1:8081/v1/systemone
+#   CLEF_MODEL=clef-flash
 #
 set -euo pipefail
 
@@ -20,12 +26,16 @@ QUANT="Q4_K_M"
 MODEL_NAME="clef-flash"
 SKIP_DOWNLOAD=0
 ACCION="start"
+# auto | gpu | cpu
+MODO="auto"
+TIMEOUT_ESPERA=300
 
 # Commit de merge del PR que añade el modelo de decisión y el endpoint /v1/systemone.
 LLAMA_COMMIT="99b95488cac0f00ce3f05af113a8c1e287753f87"
 LLAMA_REPO="https://github.com/ggml-org/llama.cpp"
 HF_REPO="ggml-org/Clef-Flash-GGUF"
 HF_URL="https://huggingface.co/${HF_REPO}/resolve/main"
+CUDA_ARCHS="${CLEF_CUDA_ARCHS:-86}"
 
 # Espacio mínimo libre que debe quedar tras descargar (en bytes).
 MIN_ESPACIO_LIBRE=$((${CLEF_MIN_FREE_GB:-8} * 1024 * 1024 * 1024))
@@ -42,6 +52,9 @@ Opciones:
   --model-dir RUTA     Directorio del modelo GGUF (por defecto vendor/clef)
   --port PUERTO        Puerto de escucha (por defecto 8081)
   --quant CUANT        Cuantización del GGUF (por defecto Q4_K_M)
+  --gpu                Usar la build con CUDA (si existe; por defecto auto)
+  --cpu                Usar la build solo CPU
+  --timeout SEGUNDOS   Espera máxima de arranque (por defecto 300)
   --skip-download      No descargar el modelo; solo compilar y arrancar
   --stop               Detener el servidor y salir
   -h, --help           Mostrar esta ayuda
@@ -53,6 +66,10 @@ Variables de entorno:
   CLEF_UBATCH_SIZE     Tamaño de batch físico; debe caber el prompt completo
                        (por defecto 2048, necesario para las 6 preguntas del CRM)
   CLEF_PARALLEL        Ranuras en paralelo (por defecto 2)
+  CLEF_N_GPU_LAYERS    Capas a descargar en GPU (por defecto 28, el máximo que cabe
+                       en 6 GB de VRAM con este modelo; 999 = todo, 0 = solo CPU)
+  CLEF_CUDA_ARCHS      Arquitecturas CUDA a compilar (por defecto 86 = RTX 3060)
+  CLEF_BUILD_DIR       Nombre del directorio de build a usar
 FIN
 }
 
@@ -61,6 +78,9 @@ while [[ $# -gt 0 ]]; do
         --model-dir)      MODEL_DIR="$2"; shift 2 ;;
         --port)           PORT="$2"; shift 2 ;;
         --quant)          QUANT="$2"; shift 2 ;;
+        --gpu)            MODO="gpu"; shift ;;
+        --cpu)            MODO="cpu"; shift ;;
+        --timeout)        TIMEOUT_ESPERA="$2"; shift 2 ;;
         --skip-download)  SKIP_DOWNLOAD=1; shift ;;
         --stop)           ACCION="stop"; shift ;;
         -h|--help)        uso; exit 0 ;;
@@ -115,7 +135,7 @@ if [[ "$ACCION" == "stop" ]]; then
     exit 0
 fi
 
-# ------------------------------------------------------------- comprobaciones --
+# ---------------------------------------------------------- comprobaciones --
 command -v curl >/dev/null 2>&1 || die "falta 'curl' (necesario para descargar el modelo)"
 
 if ! command -v cmake >/dev/null 2>&1; then
@@ -128,7 +148,7 @@ if ! command -v cmake >/dev/null 2>&1; then
     exit 1
 fi
 
-if [[ ! -x "$LLAMA_DIR/build/bin/llama-server" ]]; then
+if [[ ! -x "$LLAMA_DIR/build/bin/llama-server" && ! -x "$LLAMA_DIR/build-cuda/bin/llama-server" ]]; then
     command -v git >/dev/null 2>&1 || die "falta 'git' (necesario para clonar llama.cpp)"
     command -v make >/dev/null 2>&1 || command -v ninja >/dev/null 2>&1 \
         || die "falta 'make' o 'ninja' para compilar llama.cpp"
@@ -136,7 +156,7 @@ fi
 
 mkdir -p "$MODEL_DIR"
 
-# ------------------------------------------------------------------ modelo --
+# ---------------------------------------------------------------- modelo --
 descargar_modelo() {
     if [[ -f "$ARCHIVO_MODELO" ]]; then
         log "modelo ya presente: $ARCHIVO_MODELO"
@@ -168,10 +188,17 @@ descargar_modelo() {
 
 descargar_modelo
 
-# --------------------------------------------------------------- compilación --
-compilar_servidor() {
-    if [[ -x "$LLAMA_DIR/build/bin/llama-server" ]]; then
-        log "llama-server ya compilado en $LLAMA_DIR/build/bin"
+# ----------------------------------------------------------- compilación --
+# build-cuda: GPU (preferido si existe). build: solo CPU (siempre presente como respaldo).
+BUILD_DIR_CPU="${CLEF_BUILD_DIR_CPU:-build}"
+BUILD_DIR_GPU="${CLEF_BUILD_DIR_GPU:-build-cuda}"
+
+binario_de() { echo "$LLAMA_DIR/$1/bin/llama-server"; }
+
+compilar_build() {
+    local dir="$1" con_cuda="$2"
+    if [[ -x "$LLAMA_DIR/$dir/bin/llama-server" ]]; then
+        log "llama-server ya compilado en $LLAMA_DIR/$dir/bin"
         return 0
     fi
 
@@ -184,24 +211,66 @@ compilar_servidor() {
     git -C "$LLAMA_DIR" fetch --depth 1 origin "$LLAMA_COMMIT"
     git -C "$LLAMA_DIR" checkout -q "$LLAMA_COMMIT"
 
-    log "configurando (solo CPU)..."
+    log "configurando build $dir (CUDA=$con_cuda)..."
     # LLAMA_USE_PREBUILT_UI=OFF evita la descarga de la WebUI, que en este commit
     # descarga assets más nuevos que no validan contra el árbol de assets esperado.
-    cmake -S "$LLAMA_DIR" -B "$LLAMA_DIR/build" \
-        -DGGML_CUDA=OFF \
-        -DLLAMA_CURL=OFF \
-        -DLLAMA_USE_PREBUILT_UI=OFF \
-        -DLLAMA_BUILD_UI=OFF \
+    local -a args=(
+        -S "$LLAMA_DIR" -B "$LLAMA_DIR/$dir"
+        -DLLAMA_CURL=OFF
+        -DLLAMA_USE_PREBUILT_UI=OFF
+        -DLLAMA_BUILD_UI=OFF
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    )
+    if [[ "$con_cuda" == "ON" ]]; then
+        args+=(-DGGML_CUDA=ON "-DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHS}")
+    else
+        args+=(-DGGML_CUDA=OFF)
+    fi
+    cmake "${args[@]}"
 
-    log "compilando llama-server con $(nproc) hilos..."
-    cmake --build "$LLAMA_DIR/build" --target llama-server -j"$(nproc)"
-    log "compilación terminada"
+    log "compilando llama-server ($dir) con $(nproc) hilos..."
+    cmake --build "$LLAMA_DIR/$dir" --target llama-server -j"$(nproc)"
+    log "compilación terminada: $LLAMA_DIR/$dir/bin/llama-server"
 }
 
-compilar_servidor
+# Selección del build: GPU si está disponible (o si se pide), si no CPU.
+BUILD_DIR=""
+BUILD_ACTIVO=""
+seleccionar_build() {
+    if [[ "$MODO" == "gpu" ]]; then
+        [[ -x "$(binario_de "$BUILD_DIR_GPU")" ]] \
+            || die "no hay build con CUDA en $LLAMA_DIR/$BUILD_DIR_GPU; compílalo o usa --cpu"
+        BUILD_DIR="$BUILD_DIR_GPU"; BUILD_ACTIVO="gpu"
+    elif [[ "$MODO" == "cpu" ]]; then
+        BUILD_DIR="$BUILD_DIR_CPU"; BUILD_ACTIVO="cpu"
+    else
+        if [[ -x "$(binario_de "$BUILD_DIR_GPU")" ]]; then
+            BUILD_DIR="$BUILD_DIR_GPU"; BUILD_ACTIVO="gpu"
+        else
+            BUILD_DIR="$BUILD_DIR_CPU"; BUILD_ACTIVO="cpu"
+        fi
+    fi
+}
 
-# ---------------------------------------------------------------- arranque --
+seleccionar_build
+
+if [[ ! -x "$(binario_de "$BUILD_DIR")" ]]; then
+    if [[ "$BUILD_ACTIVO" == "gpu" ]]; then
+        log "no hay build con CUDA; compilando..."
+        compilar_build "$BUILD_DIR_GPU" ON
+    else
+        compilar_build "$BUILD_DIR_CPU" OFF
+    fi
+fi
+
+# Si estamos en GPU pero no hay build CUDA, compilamos la de CPU como respaldo.
+if [[ ! -x "$(binario_de "$BUILD_DIR")" ]]; then
+    log "no se pudo usar el build $BUILD_DIR; recurriendo a la build solo CPU"
+    compilar_build "$BUILD_DIR_CPU" OFF
+    BUILD_DIR="$BUILD_DIR_CPU"; BUILD_ACTIVO="cpu"
+fi
+
+# --------------------------------------------------------------- arranque --
 if curl -sS -o /dev/null --max-time 3 "http://${HOST}:${PORT}/health" 2>/dev/null; then
     log "ya hay un servidor escuchando en ${HOST}:${PORT}; no se arranca otro"
     log "URL base para el CRM: ${BASE_URL}"
@@ -212,24 +281,30 @@ THREADS="${CLEF_THREADS:-$(nproc)}"
 CTX_SIZE="${CLEF_CTX_SIZE:-8192}"
 UBATCH_SIZE="${CLEF_UBATCH_SIZE:-2048}"
 PARALLEL="${CLEF_PARALLEL:-2}"
+N_GPU_LAYERS="${CLEF_N_GPU_LAYERS:-28}"
 
-log "arrancando llama-server en ${HOST}:${PORT} (hilos=$THREADS ctx=$CTX_SIZE ubatch=$UBATCH_SIZE parallel=$PARALLEL)"
-nohup "$LLAMA_DIR/build/bin/llama-server" \
-    --model "$ARCHIVO_MODELO" \
-    --host "$HOST" \
-    --port "$PORT" \
-    --threads "$THREADS" \
-    --ctx-size "$CTX_SIZE" \
-    --ubatch-size "$UBATCH_SIZE" \
-    --parallel "$PARALLEL" \
-    > "$LOG_SERVIDOR" 2>&1 &
+ARRANQUE=("$LLAMA_DIR/$BUILD_DIR/bin/llama-server"
+    --model "$ARCHIVO_MODELO"
+    --host "$HOST"
+    --port "$PORT"
+    --threads "$THREADS"
+    --ctx-size "$CTX_SIZE"
+    --ubatch-size "$UBATCH_SIZE"
+    --parallel "$PARALLEL")
+
+if [[ "$BUILD_ACTIVO" == "gpu" ]]; then
+    ARRANQUE+=(--n-gpu-layers "$N_GPU_LAYERS")
+fi
+
+log "arrancando llama-server en ${HOST}:${PORT} (build=$BUILD_DIR gpu=$BUILD_ACTIVO n_gpu_layers=$N_GPU_LAYERS hilos=$THREADS ctx=$CTX_SIZE ubatch=$UBATCH_SIZE parallel=$PARALLEL)"
+nohup "${ARRANQUE[@]}" > "$LOG_SERVIDOR" 2>&1 &
 
 echo $! > "$PID_FILE"
 log "pid $(cat "$PID_FILE") | log: $LOG_SERVIDOR"
 
-log "esperando a que el modelo esté cargado..."
+log "esperando a que el modelo esté cargado (máx ${TIMEOUT_ESPERA}s)..."
 listo=0
-for _ in $(seq 1 240); do
+for _ in $(seq 1 "$TIMEOUT_ESPERA"); do
     codigo="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 3 "http://${HOST}:${PORT}/health" 2>/dev/null || echo 000)"
     if [[ "$codigo" == "200" ]]; then
         listo=1
@@ -242,7 +317,7 @@ for _ in $(seq 1 240); do
     fi
     sleep 1
 done
-[[ "$listo" == "1" ]] || { err "el servidor no respondió a tiempo; revisa $LOG_SERVIDOR"; exit 1; }
+[[ "$listo" == "1" ]] || { err "el servidor no respondió en ${TIMEOUT_ESPERA}s; revisa $LOG_SERVIDOR"; exit 1; }
 
 log "servidor listo"
 log "URL base para el CRM: ${BASE_URL}"

@@ -218,6 +218,30 @@ def test_evaluate_rechaza_motor_desconocido():
         evaluate([_dataset_item("M-1", "hola", "saludo")], engine="desconocido")
 
 
+def test_evaluate_llama_a_jev_una_vez_por_mensaje(monkeypatch):
+    """Cada mensaje se clasifica exactamente una vez, con su canal y su nombre."""
+    llamadas = []
+
+    def clasificador(texto, channel="web", contact_name="", history=None):
+        llamadas.append((texto, channel, contact_name))
+        return {
+            "intent": "saludo", "category": "general", "priority": "baja",
+            "tipo_solicitud": "saludo", "confidence": 0.9, "agente_sugerido": "soporte",
+            "requiere_autorizacion": False, "entidades": {}, "razon": "simulado",
+            "source": "simulado", "escalate": False,
+        }
+
+    monkeypatch.setattr(jev, "classify", clasificador)
+    dataset = [
+        {**_dataset_item("C-1", "primer mensaje", "saludo"), "canal": "whatsapp", "nombre": "Ana"},
+        {**_dataset_item("C-2", "segundo mensaje", "saludo"), "canal": "email"},
+    ]
+    evaluate(dataset, engine="heuristico")
+    assert len(llamadas) == 2
+    assert llamadas[0] == ("primer mensaje", "whatsapp", "Ana")
+    assert llamadas[1] == ("segundo mensaje", "email", "")
+
+
 # --------------------------------------------------------------------------- #
 # Escalado y barrido de umbrales
 # --------------------------------------------------------------------------- #
@@ -327,3 +351,53 @@ def test_render_markdown_muestra_los_errores():
     assert "E-9" in markdown
     assert "saludo" in markdown
     assert "queja" in markdown
+
+
+# --------------------------------------------------------------------------- #
+# Script de línea de comandos
+# --------------------------------------------------------------------------- #
+def _ejecutar_cli(*argumentos: str) -> int:
+    """Ejecuta el script del evaluador como lo haría el usuario."""
+    import importlib.util
+
+    ruta = evaluation.ROOT / "scripts" / "evaluate_jev.py"
+    spec = importlib.util.spec_from_file_location("evaluate_jev_cli", ruta)
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    return modulo.main(list(argumentos))
+
+
+def test_cli_escribe_los_dos_informes(tmp_path):
+    json_path = tmp_path / "sub" / "informe.json"
+    markdown_path = tmp_path / "sub" / "informe.md"
+    codigo = _ejecutar_cli(
+        "--engine", "heuristico",
+        "--dataset", str(DATASET_PATH),
+        "--json", str(json_path),
+        "--markdown", str(markdown_path),
+    )
+    assert codigo == 0
+    assert json_path.exists() and markdown_path.exists()
+    informe = json.loads(json_path.read_text(encoding="utf-8"))
+    assert informe["total"] == 40
+    assert "Métricas por intención" in markdown_path.read_text(encoding="utf-8")
+
+
+def test_cli_falla_si_el_dataset_no_existe(tmp_path):
+    codigo = _ejecutar_cli(
+        "--dataset", str(tmp_path / "no_existe.jsonl"),
+        "--json", str(tmp_path / "i.json"),
+        "--markdown", str(tmp_path / "i.md"),
+    )
+    assert codigo == 1
+
+
+def test_cli_falla_si_el_dataset_esta_vacio(tmp_path):
+    vacio = tmp_path / "vacio.jsonl"
+    vacio.write_text("", encoding="utf-8")
+    codigo = _ejecutar_cli(
+        "--dataset", str(vacio),
+        "--json", str(tmp_path / "i.json"),
+        "--markdown", str(tmp_path / "i.md"),
+    )
+    assert codigo == 1

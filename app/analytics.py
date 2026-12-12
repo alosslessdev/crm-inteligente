@@ -101,6 +101,14 @@ def summary(db: Session) -> dict:
     ticket_rows = (
         db.query(Ticket.status, func.count(Ticket.id)).group_by(Ticket.status).all()
     )
+    classification_rows = db.query(ActionLog.result).filter(
+        ActionLog.action == "clasificar_mensaje").all()
+    latencies = [
+        row[0].get("duracion_ms")
+        for row in classification_rows
+        if isinstance(row[0], dict) and isinstance(row[0].get("duracion_ms"), (int, float))
+    ]
+    avg_classification = round(sum(latencies) / len(latencies)) if latencies else 0
 
     return {
         "kpis": [
@@ -108,6 +116,7 @@ def summary(db: Session) -> dict:
             {"label": "Conversaciones", "value": total_conversations, "hint": f"{closed} cerradas"},
             {"label": "Mensajes entrantes", "value": inbound, "hint": f"{ai_replies} respondidos por IA"},
             {"label": "1ª respuesta", "value": avg_response, "unit": "min", "hint": "promedio"},
+            {"label": "Clasificación JEV", "value": avg_classification, "unit": "ms", "hint": "media por mensaje"},
             {"label": "Resueltos por IA", "value": f"{round(100 * ai_resolved / total_conversations) if total_conversations else 0}%", "hint": "sin intervención"},
             {"label": "Escalados", "value": f"{round(100 * escalated / total_conversations) if total_conversations else 0}%", "hint": f"{escalated} casos con humano"},
             {"label": "CSAT", "value": round(float(csat_rows), 1) if csat_rows else 0, "unit": "/5", "hint": f"{human_replies} respuestas humanas"},

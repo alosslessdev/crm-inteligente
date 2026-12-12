@@ -114,8 +114,26 @@ def test_classify_reads_noul_variants(monkeypatch):
 
 def test_server_error_raises_inference_error(monkeypatch):
     monkeypatch.setattr(httpx, "post", lambda url, **kwargs: _Response({}, status_code=500))
+    monkeypatch.setattr(settings, "clef_timeout", 0.1)
     with pytest.raises(InferenceError):
         jev_client.classify("hola", "web")
+
+
+def test_client_retries_while_the_model_loads(monkeypatch):
+    """El servidor local responde 503 mientras carga el modelo: se reintenta."""
+    calls: list[int] = []
+
+    def fake_post(url: str, **kwargs):
+        calls.append(1)
+        if len(calls) < 3:
+            return _Response({"error": "loading"}, status_code=503)
+        return _Response({"answers": ANSWERS})
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    monkeypatch.setattr(jev_client.time, "sleep", lambda seconds: None)
+    result = jev_client.classify("¿Cuánto cuesta el plan Pro?", "web")
+    assert len(calls) == 3
+    assert result["intent"] == "cotizacion"
 
 
 def test_jev_classify_uses_clef_and_extracts_entities(monkeypatch):

@@ -137,6 +137,34 @@ Genera `reports/jev_evaluation.json` y `reports/jev_evaluation.md` con precisió
 intención, matriz de confusión, métricas de escalado y un barrido de umbrales.
 Detalle en `docs/EVALUACION_JEV.md`.
 
+## JEV con Clef local (modelo de decisiones)
+
+Clef es el modelo de decisiones de Cloudflare: recibe el mensaje y un esquema de preguntas
+tipadas y devuelve probabilidades por opción, sin generar texto. Se sirve en local con
+`llama.cpp` y expone la API Jev/SystemOne (`POST /v1/systemone`).
+
+```bash
+scripts/run_clef_local.sh --gpu      # descarga el GGUF, compila llama.cpp con CUDA y arranca
+export JEV_ENGINE=clef
+export CLEF_BASE_URL=http://127.0.0.1:8081/v1/systemone
+```
+
+Latencia medida con el esquema completo del CRM (6 preguntas, 1101 tokens) en un RTX 3060 de 6 GB:
+
+| | CPU | GPU (28 capas) |
+| --- | --- | --- |
+| Decisión | 34–43 s | **1,0–2,1 s** |
+| 2 peticiones simultáneas | 33,6 s / 56,1 s | 0,92 s / 1,81 s |
+
+Los agentes ejecutores sí necesitan un modelo generativo (para elegir herramienta y redactar), así
+que se pueden separar los motores: `JEV_ENGINE=clef` clasifica y `AGENT_ENGINE=openai` con
+`LLM_BASE_URL` (por ejemplo Ollama local) ejecuta los agentes. Detalle y requisitos de hardware en
+`docs/CLEF_LOCAL.md`.
+
+Resultados de la evaluación de JEV con este modelo sobre las 40 muestras etiquetadas: accuracy
+0.8500, Macro F1 0.9020 y recall de escalado 1.0 (no se pierde ningún caso que necesite humano).
+Ver `docs/EVALUACION_JEV.md`.
+
 ## Canales
 
 | Canal | Entrada | Salida |

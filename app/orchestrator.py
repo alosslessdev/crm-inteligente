@@ -1,6 +1,8 @@
 """Orquestador: clasifica con JEV, decide agente o intervención humana y entrega la respuesta."""
 from __future__ import annotations
 
+import time
+
 from sqlalchemy.orm import Session
 
 from . import agents, channels
@@ -131,7 +133,9 @@ async def process_inbound(db: Session, contact: Contact, text: str, channel: str
 
     conversation = conversation or open_conversation(db, contact, channel)
     history = _history(db, conversation.id)
+    started_at = time.perf_counter()
     classification = classify(text, channel=channel, contact_name=contact.name, history=history)
+    classification_ms = round((time.perf_counter() - started_at) * 1000)
 
     inbound = Message(
         conversation_id=conversation.id, external_id=external_id, direction="entrante",
@@ -144,7 +148,8 @@ async def process_inbound(db: Session, contact: Contact, text: str, channel: str
     )
     db.add(inbound)
     db.flush()
-    _log(db, conversation, "jev", "clasificar_mensaje", {"texto": text[:400]}, classification, inbound.id)
+    _log(db, conversation, "jev", "clasificar_mensaje", {"texto": text[:400]},
+         {**classification, "duracion_ms": classification_ms}, inbound.id)
 
     if classification["escalate"]:
         ticket = open_ticket(db, conversation, f"{classification['intent']}: {text[:180]}")

@@ -56,6 +56,28 @@ clasifica pero no extrae.
 Si el motor falla, la clasificación cae al respaldo determinístico y queda marcada como
 `fallback_heuristico`: nunca se presenta como JEV.
 
+### Motor local: Cloudflare Clef
+
+Clef (27B) y Clef-Flash (9B) son modelos de decisión: reciben el estado y un esquema de
+preguntas tipadas y devuelven probabilidades, sin generar texto. Se sirven en local con
+`llama.cpp` (GGUF oficial `ggml-org/Clef-Flash-GGUF`) y exponen la API Jev/SystemOne en
+`POST /v1/systemone`; `scripts/run_clef_local.sh` deja el servidor en marcha y
+`docs/CLEF_LOCAL.md` recoge los requisitos de hardware.
+
+Medido en un RTX 3060 de 6 GB con el esquema completo del CRM (6 preguntas, 1101 tokens):
+**1,0–2,1 s por decisión con GPU (28 capas)** frente a 34–43 s en CPU. El cliente reintenta
+ante 503 (el servidor responde «Loading model» mientras carga) y, si se agota `CLEF_TIMEOUT`,
+cae al respaldo heurístico marcado como tal.
+
+El escalado se decide con dos umbrales distintos: `ESCALATION_CONFIDENCE` (confianza de la
+intención) y `CLEF_ESCALATION_PROBABILITY` (probabilidad de la respuesta `noul` «¿hace falta una
+persona?»). El barrido sobre las 40 muestras etiquetadas sitúa el segundo en una meseta entre
+0.65 y 0.95 (precisión 0.80, recall 1.00, accuracy 0.85), por eso 0.7 es el valor por defecto.
+
+Los agentes ejecutores sí necesitan un modelo generativo, así que los motores se separan:
+`JEV_ENGINE=clef` clasifica y `AGENT_ENGINE=openai` (por ejemplo Ollama local) elige
+herramientas y redacta.
+
 ## Agentes ejecutores con herramientas
 
 Cada agente expone un subconjunto de herramientas; el modelo elige una y el agente la ejecuta:

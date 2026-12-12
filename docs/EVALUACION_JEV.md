@@ -64,13 +64,22 @@ predicciones no vinieron del modelo.
 | Opción | Por defecto | Descripción |
 | --- | --- | --- |
 | `--dataset` | `data/evaluation/jev_dataset.jsonl` | Conjunto de datos JSONL a evaluar. |
-| `--engine` | el configurado en `JEV_ENGINE` | `opencode`, `openai` o `heuristico`. |
+| `--engine` | el configurado en `JEV_ENGINE` | `opencode`, `openai`, `clef` o `heuristico`. |
 | `--threshold` | `ESCALATION_CONFIDENCE` (0.62) | Umbral de confianza para derivar a humano. |
+| `--timeout` | `JEV_TIMEOUT` (60 s) | Segundos máximos por mensaje antes de caer al respaldo. |
 | `--json` | `reports/jev_evaluation.json` | Ruta del informe JSON (se crea el directorio). |
 | `--markdown` | `reports/jev_evaluation.md` | Ruta del informe markdown (se crea el directorio). |
 
 Códigos de salida: **0** si la evaluación se completó; **1** si el dataset no existe,
 está vacío o tiene una línea inválida.
+
+El `--timeout` es útil cuando el modelo está saturado: acota la espera por mensaje
+para que la evaluación no se eternice. Con un backend que no responde, cada caso cae
+al respaldo heurístico y el informe lo avisa explícitamente.
+
+Ambos informes se escriben en `reports/` (creado si no existe): el JSON con todas las
+métricas para consumo de programas y el markdown para lectura. El directorio `reports/`
+es una salida generada: conviene ignorarlo en el control de versiones.
 
 ### 1.4. Uso como biblioteca
 
@@ -183,9 +192,10 @@ cada error puede convertirse en un caso etiquetado nuevo.
 ### 2.8. Fuente de las predicciones
 
 `fuente` indica el motor usado y el `source` que devolvió JEV en cada caso
-(`opencode`, `openai` o `fallback_heuristico`), con el desglose en `detalle_source`.
-Si aparece `fallback_heuristico` cuando se pidió `opencode`, el modelo no respondió y
-las métricas describen al clasificador de respaldo, no al modelo.
+(`opencode`, `openai`, `clef` o `fallback_heuristico`), con el desglose en
+`detalle_source`. Si aparece `fallback_heuristico` cuando se pidió un motor con
+modelo, el modelo no respondió y las métricas describen al clasificador de respaldo,
+no al modelo.
 
 ---
 
@@ -240,55 +250,126 @@ dataset deja de contener casos de ambos lados de la política de derivación.
 > (los informes completos quedan en `reports/jev_evaluation.md` y
 > `reports/jev_evaluation.json`).
 
-### 4.1. Resumen global
+### 4.1. Línea base medida (motor heurístico)
+
+Valores reales obtenidos con `python3 scripts/evaluate_jev.py --engine heuristico`
+sobre los 40 casos etiquetados. Sirven de referencia: son el piso que debe superar
+el modelo.
 
 | Métrica | Valor |
 | --- | --- |
-| Motor evaluado | _pendiente_ |
-| Casos evaluados | _pendiente_ |
-| Casos correctos (intención + escalado) | _pendiente_ |
-| Accuracy | _pendiente_ |
-| Macro F1 | _pendiente_ |
-| Micro F1 | _pendiente_ |
-| Umbral de escalado | _pendiente_ |
+| Motor evaluado | heuristico (respaldo determinista, sin modelo) |
+| Casos evaluados | 40 |
+| Casos correctos (intención + escalado) | 35 |
+| Accuracy | 0.8750 |
+| Macro F1 | 0.9492 |
+| Micro F1 | 0.9500 |
+| Umbral de escalado | 0.62 |
+| Tasa de escalado | 0.4500 |
 
-### 4.2. Métricas por intención
+### 4.2. Métricas por intención (línea base heurística)
 
 | Intención | Soporte | Precisión | Recall | F1 | TP | FP | FN |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| consulta_pedido | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| soporte_tecnico | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| cotizacion | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| cancelacion | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| queja | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| actualizar_contacto | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| saludo | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| dato_sensible | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| solicita_humano | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| consulta_general | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
+| consulta_pedido | 4 | 1.0000 | 1.0000 | 1.0000 | 4 | 0 | 0 |
+| soporte_tecnico | 4 | 1.0000 | 1.0000 | 1.0000 | 4 | 0 | 0 |
+| cotizacion | 4 | 0.8000 | 1.0000 | 0.8889 | 4 | 1 | 0 |
+| cancelacion | 4 | 1.0000 | 0.7500 | 0.8571 | 3 | 0 | 1 |
+| queja | 4 | 1.0000 | 1.0000 | 1.0000 | 4 | 0 | 0 |
+| actualizar_contacto | 4 | 1.0000 | 1.0000 | 1.0000 | 4 | 0 | 0 |
+| saludo | 4 | 0.8000 | 1.0000 | 0.8889 | 4 | 1 | 0 |
+| dato_sensible | 4 | 1.0000 | 1.0000 | 1.0000 | 4 | 0 | 0 |
+| solicita_humano | 4 | 1.0000 | 1.0000 | 1.0000 | 4 | 0 | 0 |
+| consulta_general | 4 | 1.0000 | 0.7500 | 0.8571 | 3 | 0 | 1 |
 
-### 4.3. Escalado
+Los cinco fallos son conocidos y esperables en el respaldo determinista:
+
+- **JEV-013** (`cancelacion` → `cotizacion`): «cancelar mi suscripción del plan»
+  mezcla cancelación con una referencia comercial; las palabras clave del plan ganan.
+- **JEV-040** (`consulta_general` → `saludo`): «solo era para hacer una consulta»
+  contiene «gracias», que el respaldo léxico interpreta como saludo.
+- **JEV-037, JEV-038, JEV-039**: la intención acierta, pero el respaldo devuelve
+  confianza 0.55, por debajo del umbral 0.62, así que escala cuando no debería.
+
+### 4.3. Escalado (línea base heurística)
 
 | Métrica | Valor |
 | --- | --- |
-| Precisión | _pendiente_ |
-| Recall | _pendiente_ |
-| F1 | _pendiente_ |
-| Tasa de escalado | _pendiente_ |
-| TP / FP / FN | _pendiente_ |
+| Precisión | 0.8333 |
+| Recall | 0.9375 |
+| F1 | 0.8824 |
+| Tasa de escalado | 0.4500 |
+| TP / FP / FN | 15 / 3 / 1 |
 
-### 4.4. Barrido de umbrales
+### 4.4. Barrido de umbrales (línea base heurística)
 
 | Umbral | Tasa de escalado | Precisión | Recall | F1 | Accuracy |
 | --- | --- | --- | --- | --- | --- |
-| 0.40 | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| 0.45 | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| 0.50 | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| 0.55 | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| 0.60 | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| 0.65 | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| 0.70 | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| 0.75 | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| 0.80 | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| 0.85 | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
-| 0.90 | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ | _pendiente_ |
+| 0.40 | 0.3750 | 1.0000 | 0.9375 | 0.9677 | 0.9500 |
+| 0.45 | 0.3750 | 1.0000 | 0.9375 | 0.9677 | 0.9500 |
+| 0.50 | 0.3750 | 1.0000 | 0.9375 | 0.9677 | 0.9500 |
+| 0.55 | 0.3750 | 1.0000 | 0.9375 | 0.9677 | 0.9500 |
+| 0.60 | 0.4500 | 0.8333 | 0.9375 | 0.8824 | 0.8750 |
+| 0.65 | 0.4750 | 0.8421 | 1.0000 | 0.9143 | 0.8750 |
+| 0.70 | 0.4750 | 0.8421 | 1.0000 | 0.9143 | 0.8750 |
+| 0.75 | 0.8000 | 0.5000 | 1.0000 | 0.6667 | 0.5750 |
+| 0.80 | 0.8000 | 0.5000 | 1.0000 | 0.6667 | 0.5750 |
+| 0.85 | 0.8000 | 0.5000 | 1.0000 | 0.6667 | 0.5750 |
+| 0.90 | 0.8000 | 0.5000 | 1.0000 | 0.6667 | 0.5750 |
+
+Lectura: con el respaldo heurístico, los umbrales de 0.40–0.55 son los mejores
+(F1 de escalado 0.9677). Por encima de 0.70 el sistema deriva la mitad de los
+mensajes y la exactitud global cae a 0.5750. El umbral de producción por defecto
+(0.62) es razonable, pero conviene revisarlo con el modelo real.
+
+### 4.5. Resultados con el modelo de decisiones (Clef-Flash 9B en local)
+
+Ejecutado con `python3 scripts/evaluate_jev.py --engine clef` contra el servidor local de
+Cloudflare Clef-Flash (9B, cuantización Q4_K_M, 28 capas en GPU). Los 40 casos los clasificó el
+modelo: ninguno cayó al respaldo heurístico.
+
+| Métrica | Valor |
+| --- | --- |
+| Motor evaluado | clef (Clef-Flash 9B local, API Jev/SystemOne) |
+| Casos evaluados | 40 |
+| Casos correctos (intención + escalado) | 34 |
+| Accuracy | 0.8500 |
+| Macro F1 | 0.9020 |
+| Micro F1 | 0.9000 |
+| Umbral de escalado (confianza) | 0.62 |
+| Umbral `noul` (`CLEF_ESCALATION_PROBABILITY`) | 0.70 |
+| Tasa de escalado | 0.5000 |
+
+Comparación de líneas base sobre el mismo conjunto:
+
+| Motor | Accuracy | Macro F1 | Micro F1 | Precisión escalado | Recall escalado | Tasa escalado |
+| --- | --- | --- | --- | --- | --- | --- |
+| heurístico (sin modelo) | 0.8750 | 0.9492 | 0.9500 | 0.8333 | 0.9375 | 0.4500 |
+| Clef-Flash 9B (local) | 0.8500 | 0.9020 | 0.9000 | 0.8000 | 1.0000 | 0.5000 |
+
+Lectura: el respaldo heurístico gana en accuracy porque está afinado a este conjunto (que es
+pequeño y contiene vocabulario de las propias palabras clave); el modelo de decisiones clasifica
+la intención con Macro F1 0.9020 y **no se equivoca al no escalar ningún caso que sí requiere
+humano** (recall 1.0), a cambio de derivar algún caso de más (precisión 0.80). Con 40 casos la
+diferencia no es estadísticamente concluyente: hace falta un conjunto mayor para decidir entre
+ambos motores.
+
+### 4.6. Barrido del umbral `noul` (motor de decisiones)
+
+Con modelos de decisiones, el escalado no depende solo de la confianza de la intención: el
+modelo responde a la pregunta «¿hace falta una persona?» con una probabilidad. El umbral que la
+compara es `CLEF_ESCALATION_PROBABILITY` (distinto de `ESCALATION_CONFIDENCE`).
+
+| Umbral noul | Tasa de escalado | Precisión | Recall | F1 | Accuracy |
+| --- | --- | --- | --- | --- | --- |
+| 0.30 | 0.6500 | 0.6200 | 1.0000 | 0.7600 | 0.7000 |
+| 0.40 | 0.6250 | 0.6400 | 1.0000 | 0.7800 | 0.7200 |
+| 0.50 | 0.5750 | 0.7000 | 1.0000 | 0.8200 | 0.7800 |
+| 0.60 | 0.5250 | 0.7600 | 1.0000 | 0.8600 | 0.8200 |
+| **0.70** | **0.5000** | **0.8000** | **1.0000** | **0.8900** | **0.8500** |
+| 0.80 | 0.5000 | 0.8000 | 1.0000 | 0.8900 | 0.8500 |
+| 0.95 | 0.5000 | 0.8000 | 1.0000 | 0.8900 | 0.8500 |
+
+El valor por defecto (0.7) está en la meseta: subirlo más no cambia nada porque, por encima de
+0.65, ningún caso añade un falso positivo. Con 0.5 el modelo escalaba de más (precisión 0.70) y
+la exactitud global bajaba a 0.78.

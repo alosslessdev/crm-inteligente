@@ -16,6 +16,8 @@ probabilidades), `score` (opción ordenada elegida) y `noul` (probabilidad de qu
 """
 from __future__ import annotations
 
+import time
+
 import httpx
 
 from .config import settings
@@ -191,16 +193,33 @@ def _probability_true(answer: dict) -> float:
     return 0.0
 
 
+def _post_with_retry(body: dict) -> dict:
+    """Llama al servidor Jev/SystemOne tolerando que el modelo aún esté cargando (503)."""
+    deadline = time.monotonic() + settings.clef_timeout
+    delay = 3.0
+    while True:
+        try:
+            response = httpx.post(settings.clef_base_url, json=body,
+                                  timeout=min(60.0, settings.clef_timeout))
+        except httpx.HTTPError as exc:
+            raise InferenceError(f"el servidor Jev/SystemOne falló: {exc}") from exc
+        if response.status_code in {429, 500, 502, 503}:
+            if time.monotonic() + delay >= deadline:
+                raise InferenceError(
+                    f"el servidor Jev/SystemOne no está listo (HTTP {response.status_code})")
+            time.sleep(delay)
+            delay = min(delay * 1.5, 15.0)
+            continue
+        response.raise_for_status()
+        return response.json()
+
+
 def classify(text: str, channel: str = "web", contact_name: str = "",
              history: list[dict] | None = None) -> dict:
     """Clasifica el mensaje con el servidor Jev/SystemOne configurado."""
     body = build_request(text, channel, contact_name, history)
     try:
-        response = httpx.post(settings.clef_base_url, json=body, timeout=settings.clef_timeout)
-        response.raise_for_status()
-        payload = response.json()
-    except httpx.HTTPError as exc:
-        raise InferenceError(f"el servidor Jev/SystemOne falló: {exc}") from exc
+        payload = _post_with_retry(body)
     except ValueError as exc:
         raise InferenceError(f"respuesta inválida del servidor Jev/SystemOne: {exc}") from exc
 
@@ -219,7 +238,7 @@ def classify(text: str, channel: str = "web", contact_name: str = "",
         "tipo_solicitud": request_type,
         "confidence": intent_confidence,
         "agente_sugerido": agent,
-        "requiere_autorizacion": escalate_probability >= 0.5,
+        "requiere_autorizacion": escalate_probability >= settings.clef_escalation_probability,
         "entidades": {},
         "razon": "decisión del modelo Jev/SystemOne",
         "source": "clef",

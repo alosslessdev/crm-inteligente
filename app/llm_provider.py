@@ -145,9 +145,10 @@ def complete_json(system: str, user: str) -> dict:
 
 
 def engine_status() -> dict:
+    model = settings.clef_model if settings.jev_engine == "clef" else settings.jev_model
     return {
         "motor": settings.jev_engine,
-        "modelo": settings.jev_model,
+        "modelo": model,
         "agente": settings.agent_engine,
         "disponible": settings.jev_engine != "opencode" or bool(shutil.which(settings.opencode_bin)),
         "clef": {"url": settings.clef_base_url, "modelo": settings.clef_model},

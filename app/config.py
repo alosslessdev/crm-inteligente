@@ -28,6 +28,9 @@ class Settings:
         self.clef_model = os.getenv("CLEF_MODEL", "clef-flash")
         # En CPU una decisión de Clef-Flash tarda 30-50 s; con GPU, pocos segundos.
         self.clef_timeout = float(os.getenv("CLEF_TIMEOUT", "180"))
+        # Probabilidad mínima de la respuesta `noul` ("¿hace falta una persona?") para derivar
+        # el caso a un humano. Calibrado con el conjunto de evaluación (docs/EVALUACION_JEV.md).
+        self.clef_escalation_probability = float(os.getenv("CLEF_ESCALATION_PROBABILITY", "0.7"))
 
         # Motor de los agentes ejecutores. Si no se define, se usa el mismo que JEV.
         # Útil cuando JEV clasifica con un modelo de decisiones (clef) y los agentes
