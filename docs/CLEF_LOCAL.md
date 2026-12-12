@@ -93,6 +93,24 @@ El script imprime siempre la URL base que debe usar el CRM:
 Variables de entorno: `CLEF_MIN_FREE_GB`, `CLEF_THREADS`, `CLEF_CTX_SIZE`, `CLEF_UBATCH_SIZE`,
 `CLEF_PARALLEL`, `CLEF_N_GPU_LAYERS`, `CLEF_CUDA_ARCHS`, `CLEF_BUILD_DIR`.
 
+### Dejarlo como servicio
+
+El script lo arranca con `nohup`, así que sobrevive al cierre de la terminal, pero no a que lo
+mate el proceso supervisor de la sesión. Para que el servidor esté siempre disponible, lánzalo
+como servicio con el mismo binario:
+
+```bash
+cd ~/Downloads/crm-inteligente
+vendor/llama.cpp/build-cuda/bin/llama-server \
+  --model vendor/clef/Clef-Flash-Q4_K_M.gguf \
+  --host 127.0.0.1 --port 8081 --threads 12 \
+  --ctx-size 8192 --ubatch-size 2048 --parallel 2 --n-gpu-layers 14
+```
+
+Es la configuración que usa el CRM en esta máquina: `--n-gpu-layers 14` deja VRAM para Ollama y
+`--ubatch-size 2048` es obligatorio (con el valor por defecto de 512 el prompt completo del CRM
+no cabe en un batch).
+
 ---
 
 ## 3. Comandos exactos usados
