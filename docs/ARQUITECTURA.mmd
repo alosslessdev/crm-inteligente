@@ -1,0 +1,40 @@
+%% Arquitectura de alto nivel del CRM inteligente.
+%% Render: https://mermaid.live  |  GitHub lo muestra directamente en un .md
+%% Detalle de cada pieza: docs/ARQUITECTURA.md
+
+flowchart TB
+  subgraph cliente["Cliente"]
+    W["Navegador<br/>dashboard · contactos · bandeja · chat"]
+  end
+
+  subgraph api["API — uvicorn :8000 (crm-server)"]
+    GW["Gateway REST + WebSocket"]
+    CH["Adaptadores de canal<br/>WhatsApp · Gmail · web"]
+    ORQ["Orquestador<br/>escalado y enrutado"]
+    BUS["Bus de eventos"]
+  end
+
+  subgraph ai["Inferencia local"]
+    CLEF["Clef-Flash 9B<br/>Jev/SystemOne :8081<br/>(clef-server, GPU)"]
+    OLL["Ollama :11434<br/>qwen3:4b agentes<br/>nomic-embed-text embeddings"]
+  end
+
+  subgraph datos["Datos"]
+    PG[("PostgreSQL 17 + pgvector<br/>contactos · conversaciones · tickets<br/>solicitudes · auditoría · vector(768)")]
+    RD[("Redis 7<br/>cola crm:jobs<br/>pub/sub crm:events")]
+  end
+
+  W -->|"HTTP + WebSocket"| GW
+  CH -->|"webhook entrante"| GW
+  GW -->|"encola"| RD
+  RD -->|"BRPOP"| WK["Worker<br/>(crm-worker)"]
+  WK --> ORQ
+  ORQ -->|"clasificación (JEV)"| CLEF
+  ORQ -->|"elección de herramienta y redacción"| OLL
+  ORQ -->|"embeddings + recuperación RAG"| OLL
+  ORQ -->|"mensajes, tickets y auditoría"| PG
+  ORQ -->|"publica la respuesta"| BUS
+  BUS -->|"Redis pub/sub"| GW
+  BUS -->|"WebSocket al cliente"| W
+  GW -->|"lecturas y escrituras"| PG
+  CLEF -.->|"probabilidades por opción"| ORQ

@@ -1,5 +1,8 @@
 # Arquitectura del CRM inteligente
 
+Diagrama de alto nivel en Mermaid: [`ARQUITECTURA.mmd`](ARQUITECTURA.mmd) (se abre en
+[mermaid.live](https://mermaid.live) o directamente en GitHub).
+
 ## Relación con el diagrama original
 
 | Capa del diagrama | Implementación en este proyecto |

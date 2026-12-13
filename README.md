@@ -49,6 +49,20 @@ la respuesta llega al cliente por WebSocket (o por el canal externo) cuando el w
 Usuarios demo (contraseña `demo1234`): `admin@crm.demo` (admin), `agente@crm.demo` (agente),
 `supervisor@crm.demo` (supervisor). La ventana de **Chat del cliente** es pública.
 
+## Arquitectura
+
+Diagrama de alto nivel: [`docs/ARQUITECTURA.mmd`](docs/ARQUITECTURA.mmd) (Mermaid) y el detalle
+por módulo en [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
+
+| Proceso | Puerto | Función |
+|---|---|---|
+| `crm-server` | 8000 | Gateway REST + WebSocket, dashboard y API del agente |
+| `crm-worker` | — | Consume la cola Redis y ejecuta JEV + agentes |
+| `clef-server` | 8081 | Clef-Flash 9B local (Jev/SystemOne) |
+| Ollama | 11434 | Embeddings y modelo de los agentes |
+| PostgreSQL + pgvector | 5432 | Datos del CRM y vectores |
+| Redis | 6379 | Cola de trabajos y bus de eventos |
+
 ## Flujo de un mensaje
 
 ```
