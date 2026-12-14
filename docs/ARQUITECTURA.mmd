@@ -1,40 +1,81 @@
-%% Arquitectura de alto nivel del CRM inteligente.
-%% Render: https://mermaid.live  |  GitHub lo muestra directamente en un .md
-%% Detalle de cada pieza: docs/ARQUITECTURA.md
+%% Arquitectura del CRM inteligente: réplica del diagrama conceptual del proyecto.
+%% Capas: presentación · comunicación · inteligencia artificial · datos.
+%% Los nombres de los nodos son los del diagrama original; entre paréntesis, la implementación actual.
+%% Render: https://mermaid.live  |  GitHub muestra los .mmd como texto y los .md como diagrama.
+%% Diferencias justificadas respecto al dibujo original (ver Correcciones en ARQUITECTURA.md):
+%%   1. El dashboard NO lee PostgreSQL directo: pasa por el API Gateway (DASH -> GW -> PG).
+%%   2. La intervención humana vuelve al cliente por WebSocket y por su canal.
+%%   3. Redis pub/sub y la cola son explícitos; Vector Store es knowledge_docs.embedding (pgvector).
 
 flowchart TB
-  subgraph cliente["Cliente"]
-    W["Navegador<br/>dashboard · contactos · bandeja · chat"]
+  U["Usuarios del CRM"]
+  CL["Clientes"]
+
+  subgraph PRES["Capa de presentación"]
+    APP["Aplicación CRM<br/>(web/index.html + app.js)"]
+    DASH["Dashboards y gráficos"]
+    CONT["Gestión de contactos"]
+    CHAT["Ventana de chat"]
   end
 
-  subgraph api["API — uvicorn :8000 (crm-server)"]
-    GW["Gateway REST + WebSocket"]
-    CH["Adaptadores de canal<br/>WhatsApp · Gmail · web"]
-    ORQ["Orquestador<br/>escalado y enrutado"]
-    BUS["Bus de eventos"]
+  subgraph COM["Capa de comunicación"]
+    GW["API Gateway / Backend<br/>(FastAPI :8000)"]
+    WS["WebSockets<br/>(/ws + Redis pub/sub)"]
+    INT["Integración de canales<br/>(WhatsApp · Gmail · web hook)"]
   end
 
-  subgraph ai["Inferencia local"]
-    CLEF["Clef-Flash 9B<br/>Jev/SystemOne :8081<br/>(clef-server, GPU)"]
-    OLL["Ollama :11434<br/>qwen3:4b agentes<br/>nomic-embed-text embeddings"]
+  subgraph IA["Capa de inteligencia artificial"]
+    CLS["Clasificador de mensajes / JEV<br/>(Clef-Flash 9B local)"]
+    ORQ["Agente orquestador"]
+    EJE["Agentes ejecutores"]
+    SOP["Agente de soporte"]
+    VEN["Agente de ventas"]
+    RAG["Base de conocimiento / RAG<br/>(pgvector)"]
+    HUM["Intervención humana"]
   end
 
-  subgraph datos["Datos"]
-    PG[("PostgreSQL 17 + pgvector<br/>contactos · conversaciones · tickets<br/>solicitudes · auditoría · vector(768)")]
-    RD[("Redis 7<br/>cola crm:jobs<br/>pub/sub crm:events")]
+  subgraph DAT["Capa de datos"]
+    PG[("PostgreSQL<br/>(+ pgvector)")]
+    RED[("Redis / Colas")]
+    VS[("Vector Store<br/>(knowledge_docs.embedding)")]
   end
 
-  W -->|"HTTP + WebSocket"| GW
-  CH -->|"webhook entrante"| GW
-  GW -->|"encola"| RD
-  RD -->|"BRPOP"| WK["Worker<br/>(crm-worker)"]
-  WK --> ORQ
-  ORQ -->|"clasificación (JEV)"| CLEF
-  ORQ -->|"elección de herramienta y redacción"| OLL
-  ORQ -->|"embeddings + recuperación RAG"| OLL
-  ORQ -->|"mensajes, tickets y auditoría"| PG
-  ORQ -->|"publica la respuesta"| BUS
-  BUS -->|"Redis pub/sub"| GW
-  BUS -->|"WebSocket al cliente"| W
-  GW -->|"lecturas y escrituras"| PG
-  CLEF -.->|"probabilidades por opción"| ORQ
+  U --> APP
+  CL --> CHAT
+  CL --> INT
+  APP --> DASH
+  APP --> CONT
+  APP --> CHAT
+
+  DASH -.->|"consulta métricas"| GW
+  DASH -.->|"métricas"| PG
+  CONT --> GW
+  CHAT --> WS
+  CHAT --> GW
+
+  GW --> WS
+  GW --> INT
+  INT --> CLS
+  WS --> HUM
+
+  CLS --> ORQ
+  ORQ --> EJE
+  ORQ --> SOP
+  ORQ --> VEN
+  ORQ --> RAG
+  ORQ --> HUM
+  SOP --> HUM
+  VEN --> HUM
+  EJE --> HUM
+  RAG --> HUM
+  EJE --> RED
+  HUM --> WS
+  HUM --> RED
+
+  %% Corrección 1: DASH -> GW -> PG, sin lectura directa del dashboard a la base.
+  GW --> PG
+  INT --> PG
+  ORQ --> PG
+  RED --> PG
+  RAG --> VS
+  WS --> RED
