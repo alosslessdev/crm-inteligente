@@ -48,7 +48,6 @@ flowchart TB
   APP --> CHAT
 
   DASH -.->|"consulta métricas"| GW
-  DASH -.->|"métricas"| PG
   CONT --> GW
   CHAT --> WS
   CHAT --> GW
@@ -68,8 +67,9 @@ flowchart TB
   VEN --> HUM
   EJE --> HUM
   RAG --> HUM
-  EJE --> RED
-  HUM --> WS
+  %% Corrección 2 visible: la intervención humana vuelve al cliente por WebSocket y por su canal.
+  HUM -->|"respuesta"| WS
+  HUM -->|"envío por canal"| INT
   HUM --> RED
 
   %% Corrección 1: DASH -> GW -> PG, sin lectura directa del dashboard a la base.
@@ -78,4 +78,5 @@ flowchart TB
   ORQ --> PG
   RED --> PG
   RAG --> VS
-  WS --> RED
+  %% Corrección 3 visible: la difusión de respuestas pasa por Redis pub/sub.
+  WS -->|"pub/sub"| RED
