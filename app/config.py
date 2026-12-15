@@ -66,6 +66,10 @@ class Settings:
         self.whatsapp_token = os.getenv("WHATSAPP_TOKEN", "")
         self.whatsapp_phone_id = os.getenv("WHATSAPP_PHONE_ID", "")
         self.whatsapp_verify_token = os.getenv("WHATSAPP_VERIFY_TOKEN", "crm-verify")
+        # WhatsApp: "meta" (Cloud API, requiere token y número) o "baileys" (puente local por QR).
+        self.whatsapp_provider = os.getenv("WHATSAPP_PROVIDER", "meta").lower()
+        self.whatsapp_bridge_url = os.getenv("WHATSAPP_BRIDGE_URL", "http://127.0.0.1:8091").rstrip("/")
+        self.whatsapp_bridge_token = os.getenv("WHATSAPP_BRIDGE_TOKEN", "")
         self.gmail_token = os.getenv("GMAIL_TOKEN", "")
 
     @property

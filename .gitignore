@@ -4,3 +4,5 @@ __pycache__/
 data/*.db
 .env
 vendor/
+whatsapp-bridge/node_modules/
+data/whatsapp_auth/

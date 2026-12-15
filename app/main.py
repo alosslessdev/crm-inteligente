@@ -208,6 +208,10 @@ def health() -> dict:
         "status": "ok",
         "jev": engine_status(),
         "canales": sorted(channels.ADAPTERS),
+        "whatsapp": {
+            "proveedor": settings.whatsapp_provider,
+            "bridge": settings.whatsapp_bridge_url if settings.whatsapp_provider == "baileys" else None,
+        },
         "cola": queue.stats(),
         "vectores": {"pgvector": uses_pgvector(), "dimension": settings.vector_dim,
                      "embeddings": embeddings.backend_name()},
