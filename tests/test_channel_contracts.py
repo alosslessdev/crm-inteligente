@@ -18,6 +18,16 @@ from app.config import settings
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
+
+@pytest.fixture(autouse=True)
+def _sin_oauth_gmail_ambiental(monkeypatch):
+    """Las pruebas simulan credenciales; ignoran GMAIL_* reales del entorno."""
+    monkeypatch.setattr(settings, "gmail_client_id", "")
+    monkeypatch.setattr(settings, "gmail_client_secret", "")
+    monkeypatch.setattr(settings, "gmail_refresh_token", "")
+    channels._gmail_token_cache["token"] = ""
+    channels._gmail_token_cache["expires_at"] = 0.0
+
 WHATSAPP_TEXT_PAYLOAD = json.loads((FIXTURES / "whatsapp_cloud_text.json").read_text(encoding="utf-8"))
 WHATSAPP_STATUS_PAYLOAD = json.loads((FIXTURES / "whatsapp_cloud_status.json").read_text(encoding="utf-8"))
 GMAIL_PUBSUB_PAYLOAD = json.loads((FIXTURES / "gmail_pubsub.json").read_text(encoding="utf-8"))
