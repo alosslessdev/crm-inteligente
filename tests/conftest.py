@@ -11,6 +11,8 @@ os.environ["CRM_DB_PATH"] = os.path.join(_TMP, "test.db")
 os.environ["SECRET_KEY"] = "test-secret"
 os.environ["JEV_ENGINE"] = "heuristico"
 os.environ["OPENCODE_WORKDIR"] = os.path.join(_TMP, "opencode")
+for _var in ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN", "GMAIL_TOPIC", "GMAIL_TOKEN"):
+    os.environ.pop(_var, None)
 if os.getenv("CRM_INFRA") != "1":
     os.environ["QUEUE_BACKEND"] = "sync"
     os.environ["EMBEDDINGS_BACKEND"] = "hash"
