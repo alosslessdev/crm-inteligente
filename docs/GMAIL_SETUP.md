@@ -9,7 +9,8 @@ Estado de la parte de infraestructura (hecha con `gcloud`, cuenta `ppaanncchhoo5
 | Topic | `projects/crm-inteligente-2026/topics/gmail-push` |
 | Permiso del topic | `roles/pubsub.publisher` a `serviceAccount:gmail-api-push@system.gserviceaccount.com` |
 | Suscripción | `projects/crm-inteligente-2026/subscriptions/gmail-push-sub` (modo **Push**) |
-| Endpoint Push | `https://e1f97a4682c56b.app.lhr.life/api/channels/email/webhook` (túnel `crm-tunnel.service`) |
+| Endpoint Push | URL actual en `/tmp/lhr-current-url` (la actualiza `crm-tunnel.service`; ver abajo) |
+| Cuenta autorizada | `timesearchinquiries@gmail.com` (cuenta de pruebas; token en `data/gmail/token.json`) |
 
 Comandos usados (referencia):
 
@@ -46,9 +47,12 @@ ni de un cliente OAuth de tipo **Desktop app**. Hay que hacerlo una vez en la co
 cd ~/Downloads/crm-inteligente
 python3 scripts/gmail_oauth_setup.py \
   --credentials data/gmail/credentials.json \
-  --topic projects/crm-inteligente-2026/topics/gmail-push
+  --topic projects/crm-inteligente-2026/topics/gmail-push \
+  --login-hint timesearchinquiries@gmail.com --timeout 600
 ```
 
+- `--login-hint` preselecciona la cuenta en Google y `--timeout` amplía la espera del callback
+  (por defecto 600 s; el proceso queda escuchando en `127.0.0.1:8765`).
 - El script imprime una URL de Google; ábrela, inicia sesión con la cuenta de Gmail del CRM y
   acepta el permiso `gmail.modify`. Si el navegador está en otra máquina, copia la URL y abre el
   callback `http://127.0.0.1:8765/` en el equipo del CRM (o usa un túnel para el puerto 8765).
@@ -109,6 +113,32 @@ python3 scripts/gmail_pull_bridge.py --interval 5 --sub gmail-push-pull
 
 Latencia: la de la Gmail API más el intervalo (5 s por defecto). Confirmar solo tras un `200`
 del CRM: el puente hace ack manual de cada `ackId` únicamente cuando el reenvío tuvo éxito.
+
+## Procesamiento seguro de la bandeja
+
+`GmailAdapter._to_inbound` descarta (no crea conversación ni responde):
+
+- Mensajes con etiqueta `SENT` (enviados por el propio buzón).
+- Mensajes cuyo remitente es el mismo buzón, incluidas variantes `+alias` y puntos en Gmail
+  (`_normalize_email`). Esto corta bucles cuando el CRM responde a una dirección propia.
+- Correos automáticos, listas, newsletters y rebotes: `Auto-Submitted` distinto de `no`,
+  `X-Autoreply`, `Precedence: bulk|list|junk|auto_reply`, `List-Id`/`List-Unsubscribe`,
+  `multipart/report`, asuntos de *Delivery Status Notification* y remitentes
+  `mailer-daemon`, `postmaster`, `no-reply`, `noreply`, `notifications`, etc.
+
+Usa una cuenta dedicada al CRM (como `timesearchinquiries@gmail.com`), no una bandeja personal:
+cualquier correo humano que llegue a `INBOX` será clasificado y respondido por los agentes.
+
+### Cambiar de buzón
+
+1. Detén el watch del buzón anterior para que no siga publicando en el topic:
+   `POST https://gmail.googleapis.com/gmail/v1/users/me/stop` con su token (el script puede
+   hacerlo llamando a la API con el `access_token` vigente).
+2. Respalda `data/gmail/token.json` y `data/gmail/env.sh` (están en `.gitignore`).
+3. Ejecuta `scripts/gmail_oauth_setup.py` con `--login-hint` de la cuenta nueva y guarda el
+   `historyId` inicial que imprime.
+4. Actualiza `channel_state` (`channel='email'`, `key='last_history_id'`) con el `historyId`
+   vigente de la cuenta nueva y reinicia `crm-server` y `crm-worker` con las variables nuevas.
 
 ## Renovar el watch
 

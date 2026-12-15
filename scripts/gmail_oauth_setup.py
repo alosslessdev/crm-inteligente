@@ -71,7 +71,7 @@ def _load_client(path: Path) -> tuple[str, str]:
 
 
 def _authorize(client_id: str, client_secret: str, port: int, open_browser: bool,
-               login_hint: str = "") -> dict:
+               login_hint: str = "", wait_seconds: int = 600) -> dict:
     redirect_uri = f"http://127.0.0.1:{port}/"
     state = secrets.token_urlsafe(16)
     params = {
@@ -97,10 +97,10 @@ def _authorize(client_id: str, client_secret: str, port: int, open_browser: bool
 
     _CallbackHandler.result = {}
     server = http.server.HTTPServer(("127.0.0.1", port), _CallbackHandler)
-    server.timeout = 300
+    server.timeout = wait_seconds
     thread = threading.Thread(target=server.handle_request, daemon=True)
     thread.start()
-    thread.join(timeout=300)
+    thread.join(timeout=wait_seconds)
     server.server_close()
     result = _CallbackHandler.result
     if not result.get("code"):
@@ -169,6 +169,7 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8765, help="Puerto local del callback OAuth")
     parser.add_argument("--open", action="store_true", help="Abrir la URL en el navegador automáticamente")
     parser.add_argument("--login-hint", default="", help="Correo para preseleccionar la cuenta de Google")
+    parser.add_argument("--timeout", type=int, default=600, help="Segundos de espera del callback OAuth")
     parser.add_argument("--watch-only", action="store_true",
                         help="No hace OAuth: usa el token guardado y solo ejecuta users.watch")
     args = parser.parse_args()
@@ -188,7 +189,7 @@ def main() -> int:
                 "Google Cloud Console y descarga el JSON a esa ruta (ver docs/GMAIL_SETUP.md)."
             )
         client_id, client_secret = _load_client(credentials_path)
-        token_data = _authorize(client_id, client_secret, args.port, args.open, args.login_hint)
+        token_data = _authorize(client_id, client_secret, args.port, args.open, args.login_hint, args.timeout)
 
     if args.topic:
         result = _watch(token_data, args.topic)

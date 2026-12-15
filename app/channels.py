@@ -11,6 +11,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass, field
+from email.header import Header, decode_header
 
 import httpx
 
@@ -389,7 +390,7 @@ class GmailAdapter(ChannelAdapter):
         if "SENT" in (raw.get("labelIds") or []):
             return None
         headers_map = {h["name"].lower(): h["value"] for h in raw.get("payload", {}).get("headers", [])}
-        sender = headers_map.get("from", "")
+        sender = _decode_mime_header(headers_map.get("from", ""))
         email = sender.split("<")[-1].rstrip(">").strip() if "<" in sender else sender
         own = gmail_own_address()
         if own and _normalize_email(email) == _normalize_email(own):
@@ -407,7 +408,7 @@ class GmailAdapter(ChannelAdapter):
             channel="email",
             provider_message_id=message_id_header,
             thread_id=str(raw.get("threadId", "")),
-            subject=headers_map.get("subject", ""),
+            subject=_decode_mime_header(headers_map.get("subject", "")),
         )
 
     def build_request(self, contact: dict, text: str, context: dict | None = None) -> dict | None:
@@ -435,13 +436,39 @@ class GmailAdapter(ChannelAdapter):
         }
 
 
+def _decode_mime_header(value: str) -> str:
+    """Decodifica encabezados RFC 2047 (`=?utf-8?q?...?=`) que devuelve la API de Gmail."""
+    if not value or "=?" not in value:
+        return value
+    try:
+        parts = []
+        for chunk, charset in decode_header(value):
+            if isinstance(chunk, bytes):
+                parts.append(chunk.decode(charset or "utf-8", errors="replace"))
+            else:
+                parts.append(chunk)
+        return "".join(parts)
+    except (ValueError, LookupError, UnicodeError):
+        return value
+
+
+def _encode_header_value(value: str) -> str:
+    """Codifica un encabezado no ASCII como palabra RFC 2047 (evita mojibake en Gmail)."""
+    try:
+        value.encode("ascii")
+        return value
+    except UnicodeEncodeError:
+        return Header(value, "utf-8", maxlinelen=1000).encode()
+
+
 def _gmail_mime(to: str, subject: str, body: str, in_reply_to: str | None = None,
                references: str | None = None) -> str:
-    headers = [f"To: {to}", f"Subject: {subject}"]
+    headers = [f"To: {_encode_header_value(to)}", f"Subject: {_encode_header_value(subject)}"]
     if in_reply_to:
         headers.append(f"In-Reply-To: {in_reply_to}")
     if references:
         headers.append(f"References: {references}")
+    headers += ["MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8"]
     raw = "\r\n".join(headers) + "\r\n\r\n" + body
     return base64.urlsafe_b64encode(raw.encode()).decode()
 

@@ -1,6 +1,10 @@
 """Pruebas del refresco automático del token OAuth de Gmail."""
 from __future__ import annotations
 
+import base64
+from email import message_from_bytes
+from email.policy import default as default_policy
+
 import httpx
 
 from app import channels
@@ -106,6 +110,15 @@ def test_gmail_ignores_messages_from_own_address_and_plus_alias(monkeypatch):
     adapter = channels.GmailAdapter()
     assert adapter._to_inbound(_gmail_raw(sender="Soporte <soporte@crm.demo>"), "m1") is None
     assert adapter._to_inbound(_gmail_raw(sender="Soporte <soporte+crm@crm.demo>"), "m1") is None
+
+
+def test_gmail_mime_encodes_non_ascii_subject_and_decodes_it():
+    raw = channels._gmail_mime("cliente@example.com", "Consulta de atención", "Hola")
+    data = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
+    msg = message_from_bytes(data, policy=default_policy)
+    assert msg["Subject"] == "Consulta de atención"
+    assert msg.get_content().strip() == "Hola"
+    assert channels._decode_mime_header("=?utf-8?q?Consulta_de_atenci=C3=B3n?=") == "Consulta de atención"
 
 
 def test_gmail_ignores_automated_and_bounce_messages(monkeypatch):
