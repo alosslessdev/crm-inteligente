@@ -117,7 +117,8 @@ Copiar `.env.example` a `.env` y exportar las variables necesarias. Las relevant
 - `JEV_ENGINE` (`opencode` | `openai` | `heuristico`), `JEV_MODEL`, `JEV_TIMEOUT`.
 - `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`: motor alternativo compatible con OpenAI.
 - `ESCALATION_CONFIDENCE` (0.62) y `RAG_MIN_SCORE` (0.16).
-- `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_VERIFY_TOKEN`, `GMAIL_TOKEN`.
+- `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_VERIFY_TOKEN`, `GMAIL_CLIENT_ID`,
+  `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `GMAIL_TOPIC`, `GMAIL_TOKEN`.
 - `CHANNEL_WEBHOOK_TOKEN`, `SECRET_KEY`.
 
 ## Pruebas
@@ -185,7 +186,7 @@ Ver `docs/EVALUACION_JEV.md`.
 |---|---|---|
 | `web` | `POST /api/chat` | WebSocket |
 | `whatsapp` | Payload de WhatsApp Business Cloud API (o payload normalizado) | Graph API si hay `WHATSAPP_TOKEN` + `WHATSAPP_PHONE_ID` |
-| `email` / `gmail` | Notificación Pub/Sub de Gmail (o payload normalizado) | Gmail API si hay `GMAIL_TOKEN`; la respuesta mantiene el hilo (`In-Reply-To`, `References`, `threadId`) |
+| `email` / `gmail` | Notificación Pub/Sub de Gmail (Push o Pull) o payload normalizado | Gmail API con OAuth y refresh automático; la respuesta mantiene el hilo (`In-Reply-To`, `References`, `threadId`); ver `docs/GMAIL_SETUP.md` |
 | otros | Payload normalizado `{"external_id","text","contact"}` | Sin envío; queda registrado |
 
 `python scripts/check_channels.py --dry-run` muestra la petición HTTP que se enviaría por cada

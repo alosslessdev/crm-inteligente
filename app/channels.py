@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 
 import httpx
@@ -19,6 +20,41 @@ logger = logging.getLogger(__name__)
 
 GRAPH_API = "https://graph.facebook.com/v20.0"
 GMAIL_API = "https://gmail.googleapis.com/gmail/v1"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+
+_gmail_token_cache: dict = {"token": "", "expires_at": 0.0}
+
+
+def gmail_access_token() -> str:
+    """Devuelve un access token de Gmail vigente.
+
+    Si hay GMAIL_CLIENT_ID + GMAIL_CLIENT_SECRET + GMAIL_REFRESH_TOKEN renueva el token
+    automáticamente (los access tokens de Google caducan en ~1 hora); si no, usa GMAIL_TOKEN.
+    """
+    if settings.gmail_client_id and settings.gmail_client_secret and settings.gmail_refresh_token:
+        if _gmail_token_cache["token"] and _gmail_token_cache["expires_at"] > time.time() + 60:
+            return _gmail_token_cache["token"]
+        try:
+            response = httpx.post(
+                GOOGLE_TOKEN_URL,
+                data={
+                    "client_id": settings.gmail_client_id,
+                    "client_secret": settings.gmail_client_secret,
+                    "refresh_token": settings.gmail_refresh_token,
+                    "grant_type": "refresh_token",
+                },
+                timeout=10,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            token = str(payload.get("access_token", ""))
+            if token:
+                _gmail_token_cache["token"] = token
+                _gmail_token_cache["expires_at"] = time.time() + int(payload.get("expires_in", 3500))
+                return token
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.error("no se pudo renovar el token de Gmail: %s", exc)
+    return settings.gmail_token
 
 
 class ChannelStateStore:
@@ -212,12 +248,15 @@ class GmailAdapter(ChannelAdapter):
             data = json.loads(base64.urlsafe_b64decode(notification + "=" * (-len(notification) % 4)))
         except (ValueError, json.JSONDecodeError):
             return []
-        if not settings.gmail_token:
+        if not gmail_access_token():
             return []
         return self._fetch_messages(str(data.get("historyId", "")))
 
     def _fetch_messages(self, notification_history_id: str) -> list[InboundMessage]:
-        headers = {"Authorization": f"Bearer {settings.gmail_token}"}
+        token = gmail_access_token()
+        if not token:
+            return []
+        headers = {"Authorization": f"Bearer {token}"}
         start_history_id = self._start_history_id()
         ids: set[str] = set()
         latest_history_id = notification_history_id
@@ -304,7 +343,8 @@ class GmailAdapter(ChannelAdapter):
         )
 
     def build_request(self, contact: dict, text: str, context: dict | None = None) -> dict | None:
-        if not settings.gmail_token:
+        token = gmail_access_token()
+        if not token:
             return None
         recipient = str(contact.get("email") or "")
         if not recipient:
@@ -322,7 +362,7 @@ class GmailAdapter(ChannelAdapter):
         return {
             "url": f"{GMAIL_API}/users/me/messages/send",
             "method": "POST",
-            "headers": {"Authorization": f"Bearer {settings.gmail_token}"},
+            "headers": {"Authorization": f"Bearer {token}"},
             "json": body,
         }
 

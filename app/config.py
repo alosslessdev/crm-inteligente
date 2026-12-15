@@ -67,6 +67,12 @@ class Settings:
         self.whatsapp_phone_id = os.getenv("WHATSAPP_PHONE_ID", "")
         self.whatsapp_verify_token = os.getenv("WHATSAPP_VERIFY_TOKEN", "crm-verify")
         self.gmail_token = os.getenv("GMAIL_TOKEN", "")
+        # OAuth de Gmail: con client_id + client_secret + refresh_token el CRM renueva el
+        # access token automáticamente (ver scripts/gmail_oauth_setup.py).
+        self.gmail_client_id = os.getenv("GMAIL_CLIENT_ID", "")
+        self.gmail_client_secret = os.getenv("GMAIL_CLIENT_SECRET", "")
+        self.gmail_refresh_token = os.getenv("GMAIL_REFRESH_TOKEN", "")
+        self.gmail_topic = os.getenv("GMAIL_TOPIC", "")
 
     @property
     def uses_model(self) -> bool:

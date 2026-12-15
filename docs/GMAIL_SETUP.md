@@ -1,0 +1,145 @@
+# Gmail API + Cloud Pub/Sub (paso a paso)
+
+Estado de la parte de infraestructura (hecha con `gcloud`, cuenta `ppaanncchhoo507@gmail.com`):
+
+| Recurso | Valor |
+| --- | --- |
+| Proyecto | `crm-inteligente-2026` |
+| APIs | `gmail.googleapis.com`, `pubsub.googleapis.com` (habilitadas) |
+| Topic | `projects/crm-inteligente-2026/topics/gmail-push` |
+| Permiso del topic | `roles/pubsub.publisher` a `serviceAccount:gmail-api-push@system.gserviceaccount.com` |
+| Suscripción | `projects/crm-inteligente-2026/subscriptions/gmail-push-sub` (modo **Push**) |
+| Endpoint Push | `https://e1f97a4682c56b.app.lhr.life/api/channels/email/webhook` (túnel `crm-tunnel.service`) |
+
+Comandos usados (referencia):
+
+```bash
+GC=~/google-cloud-sdk/bin/gcloud
+$GC projects create crm-inteligente-2026 --name="CRM Inteligente"
+$GC config set project crm-inteligente-2026
+$GC services enable gmail.googleapis.com pubsub.googleapis.com --project=crm-inteligente-2026
+$GC pubsub topics create gmail-push --project=crm-inteligente-2026
+$GC pubsub topics add-iam-policy-binding gmail-push --project=crm-inteligente-2026 \
+  --member='serviceAccount:gmail-api-push@system.gserviceaccount.com' \
+  --role='roles/pubsub.publisher'
+$GC pubsub subscriptions create gmail-push-sub --topic=gmail-push \
+  --ack-deadline=60 --project=crm-inteligente-2026
+```
+
+## Único paso que no se puede hacer con `gcloud`
+
+Google no expone por CLI ni por API pública la creación de la pantalla de consentimiento OAuth
+ni de un cliente OAuth de tipo **Desktop app**. Hay que hacerlo una vez en la consola:
+
+1. Entra en <https://console.cloud.google.com/apis/credentials?project=crm-inteligente-2026>.
+2. Si es la primera vez: **OAuth consent screen** (pantalla de consentimiento) → tipo **External**
+   (o Internal si es Google Workspace) → nombre de la app, correo de soporte y correo del
+   desarrollador → guarda. En **Test users** añade tu propia dirección de Gmail (la cuenta que
+   va a recibir los correos).
+3. **Credentials → Create credentials → OAuth client ID** → tipo **Desktop app** → nombre
+   (p. ej. `crm-inteligente-desktop`) → **Create** → **Download JSON**.
+4. Guarda el JSON descargado como `data/gmail/credentials.json` (esa ruta está en `.gitignore`).
+
+## Autorizar y registrar el watch
+
+```bash
+cd ~/Downloads/crm-inteligente
+python3 scripts/gmail_oauth_setup.py \
+  --credentials data/gmail/credentials.json \
+  --topic projects/crm-inteligente-2026/topics/gmail-push
+```
+
+- El script imprime una URL de Google; ábrela, inicia sesión con la cuenta de Gmail del CRM y
+  acepta el permiso `gmail.modify`. Si el navegador está en otra máquina, copia la URL y abre el
+  callback `http://127.0.0.1:8765/` en el equipo del CRM (o usa un túnel para el puerto 8765).
+- Al volver, guarda `data/gmail/token.json` (con `refresh_token`, permisos 600), llama a
+  `users.watch` y muestra el `historyId` inicial y la expiración del watch.
+- Exporta las variables que imprime para `crm-server` y `crm-worker`:
+
+```bash
+export GMAIL_CLIENT_ID='...'
+export GMAIL_CLIENT_SECRET='...'
+export GMAIL_REFRESH_TOKEN='...'
+export GMAIL_TOPIC='projects/crm-inteligente-2026/topics/gmail-push'
+```
+
+El CRM renueva el access token automáticamente con el refresh token (`app/channels.py::gmail_access_token`),
+así que no hay que actualizar `GMAIL_TOKEN` cada hora. `GMAIL_TOKEN` (access token fijo) sigue
+funcionando si no se define el trío client/secret/refresh.
+
+## Cómo llegan las notificaciones: Push (configurado) o Pull (sin túnel)
+
+### Opción A — Push (ya configurado y verificado)
+
+La suscripción `gmail-push-sub` apunta a:
+
+```
+https://e1f97a4682c56b.app.lhr.life/api/channels/email/webhook
+```
+
+La URL la mantiene el servicio de usuario `crm-tunnel.service` (systemd + linger, con script
+`/tmp/crm-tunnel-supervisor.sh`), que reconecta el túnel de localhost.run si cae y **actualiza
+automáticamente** el endpoint de Pub/Sub cuando cambia el subdominio. La URL vigente también se
+escribe en `/tmp/lhr-current-url`. Es un túnel temporal: si el servicio no está activo o no hay
+red, los mensajes quedan retenidos en la suscripción (ack deadline 60 s) y se pueden recuperar
+con Pull.
+
+Verificado: un mensaje publicado en `gmail-push` fue entregado por Pub/Sub al webhook y el CRM
+respondió `200 OK`.
+
+Logs: `journalctl --user -u crm-tunnel -n 30 --no-pager` y `/tmp/lhr-tunnel-supervisor.log`.
+
+### Opción B — Pull (sin túnel ni URL pública)
+
+Si el túnel no está disponible, crea una suscripción Pull sobre el mismo topic (no toca la
+suscripción Push):
+
+```bash
+~/google-cloud-sdk/bin/gcloud pubsub subscriptions create gmail-push-pull \
+  --topic=gmail-push --ack-deadline=60 --project=crm-inteligente-2026
+```
+
+y ejecuta el puente, que lee con `gcloud` y reenvía el payload al webhook del CRM (`GmailAdapter.parse`
+sigue haciendo `history.list` + descarga + respuesta en el hilo):
+
+```bash
+python3 scripts/gmail_pull_bridge.py --once --sub gmail-push-pull
+python3 scripts/gmail_pull_bridge.py --interval 5 --sub gmail-push-pull
+```
+
+Latencia: la de la Gmail API más el intervalo (5 s por defecto). Confirmar solo tras un `200`
+del CRM: el puente hace ack manual de cada `ackId` únicamente cuando el reenvío tuvo éxito.
+
+## Renovar el watch
+
+`users.watch` caduca a los 7 días como máximo. Para renovarlo sin volver a autorizar:
+
+```bash
+python3 scripts/gmail_oauth_setup.py --watch-only \
+  --topic projects/crm-inteligente-2026/topics/gmail-push
+```
+
+Se puede poner en un cron diario. El `historyId` inicial de cada `watch` queda en
+`data/gmail/token.json`.
+
+## Probar el resultado
+
+1. Envía un correo a la cuenta vinculada.
+2. El webhook (Push) o el puente Pull lo reenvía al CRM, que consulta `users.history.list` con
+   el `startHistoryId` guardado en `channel_state`.
+3. El mensaje aparece en **Contactos / Conversaciones**, pasa por JEV y el agente; la respuesta
+   sale por Gmail API en el mismo hilo (`In-Reply-To`, `References`, `threadId`).
+4. Envío manual de prueba:
+
+```bash
+GMAIL_CLIENT_ID=... GMAIL_CLIENT_SECRET=... GMAIL_REFRESH_TOKEN=... \
+GMAIL_TEST_TO=destinatario@example.com \
+  python3 scripts/check_channels.py
+```
+
+## Pendiente de robustez (no bloquea)
+
+- Validar el token OIDC de las notificaciones Push de Pub/Sub (`--push-auth-service-account`).
+- Renovación automática del `watch` y del `refresh_token` (Google puede revocar el refresh token
+  si la app está en modo testing y no se usa durante 7 días; en producción verifica la app).
+- Adjuntos, `Cc`/`Bcc` y HTML en respuestas.
