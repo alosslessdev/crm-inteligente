@@ -75,19 +75,45 @@ def test_gmail_static_token_without_refresh_config(monkeypatch):
     assert request["headers"]["Authorization"] == "Bearer solo-token"
 
 
-def test_gmail_ignores_messages_sent_by_own_mailbox():
-    raw = {
+def _gmail_raw(headers: dict | None = None, sender: str = "Cliente <cliente@example.com>") -> dict:
+    all_headers = [
+        {"name": "From", "value": sender},
+        {"name": "Message-ID", "value": "<m@example.com>"},
+    ]
+    for key, value in (headers or {}).items():
+        all_headers.append({"name": key, "value": value})
+    return {
         "id": "m1",
         "threadId": "t1",
-        "labelIds": ["SENT", "INBOX"],
-        "snippet": "Respuesta del CRM",
+        "labelIds": ["INBOX"],
+        "snippet": "Hola",
         "payload": {
-            "headers": [
-                {"name": "From", "value": "Soporte <soporte@example.com>"},
-                {"name": "Message-ID", "value": "<reply@example.com>"},
-            ],
+            "headers": all_headers,
             "mimeType": "text/plain",
             "body": {"data": "aG9sYQ"},
         },
     }
+
+
+def test_gmail_ignores_messages_sent_by_own_mailbox():
+    raw = _gmail_raw()
+    raw["labelIds"] = ["SENT", "INBOX"]
     assert channels.GmailAdapter()._to_inbound(raw, "m1") is None
+
+
+def test_gmail_ignores_messages_from_own_address_and_plus_alias(monkeypatch):
+    monkeypatch.setattr(channels, "gmail_own_address", lambda: "soporte@crm.demo")
+    adapter = channels.GmailAdapter()
+    assert adapter._to_inbound(_gmail_raw(sender="Soporte <soporte@crm.demo>"), "m1") is None
+    assert adapter._to_inbound(_gmail_raw(sender="Soporte <soporte+crm@crm.demo>"), "m1") is None
+
+
+def test_gmail_ignores_automated_and_bounce_messages(monkeypatch):
+    monkeypatch.setattr(channels, "gmail_own_address", lambda: "")
+    adapter = channels.GmailAdapter()
+    assert adapter._to_inbound(_gmail_raw(headers={"Auto-Submitted": "auto-replied"}), "m1") is None
+    assert adapter._to_inbound(_gmail_raw(headers={"Precedence": "list", "List-Id": "<x.lists>"}), "m1") is None
+    assert adapter._to_inbound(_gmail_raw(sender="MAILER-DAEMON@example.com"), "m1") is None
+    assert adapter._to_inbound(
+        _gmail_raw(headers={"Subject": "Delivery Status Notification (Failure)"}), "m1") is None
+    assert adapter._to_inbound(_gmail_raw(), "m1") is not None

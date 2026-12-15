@@ -70,7 +70,8 @@ def _load_client(path: Path) -> tuple[str, str]:
     return client_id, client_secret
 
 
-def _authorize(client_id: str, client_secret: str, port: int, open_browser: bool) -> dict:
+def _authorize(client_id: str, client_secret: str, port: int, open_browser: bool,
+               login_hint: str = "") -> dict:
     redirect_uri = f"http://127.0.0.1:{port}/"
     state = secrets.token_urlsafe(16)
     params = {
@@ -82,6 +83,8 @@ def _authorize(client_id: str, client_secret: str, port: int, open_browser: bool
         "prompt": "consent",
         "state": state,
     }
+    if login_hint:
+        params["login_hint"] = login_hint
     url = f"{AUTH_URL}?{urllib.parse.urlencode(params)}"
     print("1) Abre esta URL en el navegador y acepta el permiso de Gmail:\n")
     print(url)
@@ -165,6 +168,7 @@ def main() -> int:
                         help="projects/<proyecto>/topics/gmail-push")
     parser.add_argument("--port", type=int, default=8765, help="Puerto local del callback OAuth")
     parser.add_argument("--open", action="store_true", help="Abrir la URL en el navegador automáticamente")
+    parser.add_argument("--login-hint", default="", help="Correo para preseleccionar la cuenta de Google")
     parser.add_argument("--watch-only", action="store_true",
                         help="No hace OAuth: usa el token guardado y solo ejecuta users.watch")
     args = parser.parse_args()
@@ -184,7 +188,7 @@ def main() -> int:
                 "Google Cloud Console y descarga el JSON a esa ruta (ver docs/GMAIL_SETUP.md)."
             )
         client_id, client_secret = _load_client(credentials_path)
-        token_data = _authorize(client_id, client_secret, args.port, args.open)
+        token_data = _authorize(client_id, client_secret, args.port, args.open, args.login_hint)
 
     if args.topic:
         result = _watch(token_data, args.topic)

@@ -23,6 +23,11 @@ GMAIL_API = "https://gmail.googleapis.com/gmail/v1"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 
 _gmail_token_cache: dict = {"token": "", "expires_at": 0.0}
+_gmail_identity_cache: dict = {"email": ""}
+_AUTOMATED_LOCAL_PARTS = {
+    "mailer-daemon", "postmaster", "noreply", "no-reply", "do-not-reply",
+    "donotreply", "notifications",
+}
 
 
 def gmail_access_token() -> str:
@@ -55,6 +60,60 @@ def gmail_access_token() -> str:
         except (httpx.HTTPError, ValueError) as exc:
             logger.error("no se pudo renovar el token de Gmail: %s", exc)
     return settings.gmail_token
+
+
+def gmail_own_address() -> str:
+    """Dirección del buzón autenticado (cacheada) para no responder a mensajes propios."""
+    cached = _gmail_identity_cache["email"]
+    if cached:
+        return cached
+    token = gmail_access_token()
+    if not token:
+        return ""
+    try:
+        response = httpx.get(f"{GMAIL_API}/users/me/profile",
+                             headers={"Authorization": f"Bearer {token}"}, timeout=10)
+        response.raise_for_status()
+        email = str(response.json().get("emailAddress", "")).strip().lower()
+    except (httpx.HTTPError, ValueError):
+        return ""
+    if email:
+        _gmail_identity_cache["email"] = email
+    return email
+
+
+def _normalize_email(email: str) -> str:
+    """Normaliza correo para comparar identidades (sin +alias y sin puntos en Gmail)."""
+    email = (email or "").strip().lower()
+    if "@" not in email:
+        return email
+    local, domain = email.split("@", 1)
+    local = local.split("+", 1)[0]
+    if domain in {"gmail.com", "googlemail.com"}:
+        local = local.replace(".", "")
+        domain = "gmail.com"
+    return f"{local}@{domain}"
+
+
+def _is_automated_email(headers_map: dict[str, str], sender_email: str) -> bool:
+    """Detecta correos automáticos, listas, newsletters y rebotes que no requieren respuesta."""
+    auto_submitted = headers_map.get("auto-submitted", "").strip().lower()
+    if auto_submitted and auto_submitted != "no":
+        return True
+    if headers_map.get("x-autoreply") or headers_map.get("x-autorespond"):
+        return True
+    if headers_map.get("precedence", "").strip().lower() in {"bulk", "list", "junk", "auto_reply"}:
+        return True
+    if headers_map.get("list-id") or headers_map.get("list-unsubscribe"):
+        return True
+    if "multipart/report" in headers_map.get("content-type", "").lower():
+        return True
+    subject = headers_map.get("subject", "").strip().lower()
+    if subject.startswith(("delivery status notification", "undeliverable",
+                           "mail delivery failed", "delivery failure")):
+        return True
+    local = sender_email.split("@", 1)[0].lower().split("+", 1)[0]
+    return local in _AUTOMATED_LOCAL_PARTS
 
 
 class ChannelStateStore:
@@ -332,6 +391,11 @@ class GmailAdapter(ChannelAdapter):
         headers_map = {h["name"].lower(): h["value"] for h in raw.get("payload", {}).get("headers", [])}
         sender = headers_map.get("from", "")
         email = sender.split("<")[-1].rstrip(">").strip() if "<" in sender else sender
+        own = gmail_own_address()
+        if own and _normalize_email(email) == _normalize_email(own):
+            return None
+        if _is_automated_email(headers_map, email):
+            return None
         body = _gmail_body(raw.get("payload", {})) or raw.get("snippet", "")
         if not body.strip():
             return None

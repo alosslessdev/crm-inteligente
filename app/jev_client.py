@@ -102,9 +102,16 @@ QUESTIONS: dict[str, dict] = {
 }
 
 
+MAX_STATE_TEXT = 2000
+
+
 def build_request(text: str, channel: str, contact_name: str, history: list[dict] | None = None) -> dict:
-    """Construye el cuerpo de la petición SystemOne."""
-    state: dict = {"mensaje": text, "canal": channel}
+    """Construye el cuerpo de la petición SystemOne.
+
+    Recorta el texto a `MAX_STATE_TEXT` para no superar el batch físico del servidor Clef
+    cuando llegan correos largos (por ejemplo notificaciones o hilos extensos).
+    """
+    state: dict = {"mensaje": (text or "").strip()[:MAX_STATE_TEXT], "canal": channel}
     if contact_name:
         state["cliente"] = contact_name
     if history:
