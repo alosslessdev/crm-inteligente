@@ -208,14 +208,15 @@ def main() -> int:
         pass
     print(f"\ntoken guardado en {token_path}")
 
-    client_id = token_data.get("client_id", "")
-    client_secret = token_data.get("client_secret", "")
-    print("\nVariables para el CRM (expórtalas en el entorno de crm-server y crm-worker):")
-    print(f"export GMAIL_CLIENT_ID='{client_id}'")
-    print(f"export GMAIL_CLIENT_SECRET='{client_secret}'")
-    print(f"export GMAIL_REFRESH_TOKEN='{token_data.get('refresh_token', '')}'")
-    if args.topic:
-        print(f"export GMAIL_TOPIC='{args.topic}'")
+    if not args.watch_only:
+        client_id = token_data.get("client_id", "")
+        client_secret = token_data.get("client_secret", "")
+        print("\nVariables para el CRM (expórtalas en el entorno de crm-server y crm-worker):")
+        print(f"export GMAIL_CLIENT_ID='{client_id}'")
+        print(f"export GMAIL_CLIENT_SECRET='{client_secret}'")
+        print(f"export GMAIL_REFRESH_TOKEN='{token_data.get('refresh_token', '')}'")
+        if args.topic:
+            print(f"export GMAIL_TOPIC='{args.topic}'")
     return 0
 
 

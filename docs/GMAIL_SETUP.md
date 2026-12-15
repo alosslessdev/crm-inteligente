@@ -149,8 +149,9 @@ python3 scripts/gmail_oauth_setup.py --watch-only \
   --topic projects/crm-inteligente-2026/topics/gmail-push
 ```
 
-Se puede poner en un cron diario. El `historyId` inicial de cada `watch` queda en
-`data/gmail/token.json`.
+El `historyId` inicial de cada `watch` queda en `data/gmail/token.json`. En este equipo hay un
+timer de usuario ya activo (`crm-gmail-watch.timer`, diario a las 04:00, `Persistent=true`) que
+ejecuta `--watch-only`; en modo `--watch-only` el script no imprime secretos.
 
 ## Probar el resultado
 
