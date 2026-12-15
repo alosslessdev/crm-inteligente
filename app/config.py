@@ -73,6 +73,13 @@ class Settings:
         self.gmail_client_secret = os.getenv("GMAIL_CLIENT_SECRET", "")
         self.gmail_refresh_token = os.getenv("GMAIL_REFRESH_TOKEN", "")
         self.gmail_topic = os.getenv("GMAIL_TOPIC", "")
+        # Etiquetas de Gmail que disparan notificaciones y se aceptan como entrantes.
+        # Por ejemplo "INBOX,SPAM" para vigilar también la carpeta de spam.
+        self.gmail_watch_labels = [
+            item.strip().upper()
+            for item in os.getenv("GMAIL_WATCH_LABELS", "INBOX").split(",")
+            if item.strip()
+        ]
 
     @property
     def uses_model(self) -> bool:

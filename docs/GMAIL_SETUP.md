@@ -11,6 +11,7 @@ Estado de la parte de infraestructura (hecha con `gcloud`, cuenta `ppaanncchhoo5
 | Suscripción | `projects/crm-inteligente-2026/subscriptions/gmail-push-sub` (modo **Push**) |
 | Endpoint Push | URL actual en `/tmp/lhr-current-url` (la actualiza `crm-tunnel.service`; ver abajo) |
 | Cuenta autorizada | `timesearchinquiries@gmail.com` (cuenta de pruebas; token en `data/gmail/token.json`) |
+| Etiquetas vigiladas | `INBOX` y `SPAM` (`GMAIL_WATCH_LABELS=INBOX,SPAM`) |
 
 Comandos usados (referencia):
 
@@ -139,6 +140,23 @@ cualquier correo humano que llegue a `INBOX` será clasificado y respondido por 
    `historyId` inicial que imprime.
 4. Actualiza `channel_state` (`channel='email'`, `key='last_history_id'`) con el `historyId`
    vigente de la cuenta nueva y reinicia `crm-server` y `crm-worker` con las variables nuevas.
+
+## Etiquetas vigiladas (INBOX y SPAM)
+
+`users.watch` se registra con `labelIds` configurables (`scripts/gmail_oauth_setup.py --labels INBOX,SPAM`).
+El script guarda `watch_labels` en `data/gmail/token.json` y `--watch-only` reutiliza esas etiquetas.
+
+En el CRM, `GMAIL_WATCH_LABELS=INBOX,SPAM` (en el entorno de `crm-server` y `crm-worker`) hace que:
+
+- El watch notifique cambios tanto en `INBOX` como en `SPAM`.
+- `GmailAdapter._to_inbound` acepte mensajes que tengan al menos una de esas etiquetas (sigue ignorando `SENT`, remitentes propios y correos automáticos/rebotes).
+
+JEV clasifica el **contenido** como siempre. Cuando el mensaje no es una consulta ni un reclamo
+(spam, publicidad no solicitada, phishing, cadenas o avisos automáticos), JEV devuelve
+`tipo_solicitud: "no_consulta"`; el orquestador registra el mensaje y la clasificación para
+trazabilidad, pero **no responde ni escala a un humano**. Si un correo legítimo cae en `SPAM`
+(como una consulta de un cliente), su contenido se clasifica normalmente y sí recibe respuesta.
+El respaldo heurístico reconoce palabras clave típicas de spam y también asigna `no_consulta`.
 
 ## Renovar el watch
 

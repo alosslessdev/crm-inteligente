@@ -53,6 +53,8 @@ REQUEST_TYPE_CRITERIA = {
     "soporte": "Pide ayuda para resolver un problema.",
     "seguimiento": "Pregunta por el estado de algo ya solicitado.",
     "saludo": "Mensaje de cortesía sin contenido relevante.",
+    "no_consulta": "No es una consulta ni un reclamo: spam, publicidad no solicitada, phishing, "
+                   "cadenas, avisos automáticos o mensajes sin solicitud concreta; no requiere respuesta.",
 }
 
 AGENT_CRITERIA = {
@@ -60,12 +62,14 @@ AGENT_CRITERIA = {
     "ventas": "Precios, planes y oportunidades: agente de ventas.",
     "ejecutor": "Pedidos, datos de contacto o solicitudes concretas: agente ejecutor.",
     "humano": "El caso necesita una persona: intervención humana.",
+    "ninguno": "No requiere respuesta automática: spam, publicidad o aviso automático.",
 }
 
 ESCALATE_CRITERIA = {
     "true": "El caso requiere intervención humana: queja, cancelación, dato sensible, "
             "petición explícita de persona, o falta de información para resolverlo.",
-    "false": "El caso se puede resolver con la base de conocimiento o con una acción automática.",
+    "false": "El caso se puede resolver con la base de conocimiento, con una acción automática, "
+             "o es no_consulta (spam/publicidad) y no se responde.",
 }
 
 QUESTIONS: dict[str, dict] = {

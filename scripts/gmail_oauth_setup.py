@@ -146,11 +146,16 @@ def _access_token(token_data: dict) -> str:
     return token_data["access_token"]
 
 
-def _watch(token_data: dict, topic: str) -> dict:
+def _parse_labels(raw: str) -> list[str]:
+    return [item.strip().upper() for item in (raw or "").split(",") if item.strip()]
+
+
+def _watch(token_data: dict, topic: str, labels: list[str] | None = None) -> dict:
     response = httpx.post(
         f"{GMAIL_API}/users/me/watch",
         headers={"Authorization": f"Bearer {_access_token(token_data)}"},
-        json={"topicName": topic, "labelIds": ["INBOX"], "labelFilterBehavior": "INCLUDE"},
+        json={"topicName": topic, "labelIds": labels or ["INBOX"],
+              "labelFilterBehavior": "INCLUDE"},
         timeout=20,
     )
     if response.status_code >= 400:
@@ -172,6 +177,8 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=600, help="Segundos de espera del callback OAuth")
     parser.add_argument("--watch-only", action="store_true",
                         help="No hace OAuth: usa el token guardado y solo ejecuta users.watch")
+    parser.add_argument("--labels", default="",
+                        help="Etiquetas a vigilar separadas por coma (por defecto INBOX; p. ej. INBOX,SPAM)")
     args = parser.parse_args()
 
     token_path = Path(args.token_file)
@@ -191,12 +198,22 @@ def main() -> int:
         client_id, client_secret = _load_client(credentials_path)
         token_data = _authorize(client_id, client_secret, args.port, args.open, args.login_hint, args.timeout)
 
+    if args.labels:
+        watch_labels = _parse_labels(args.labels)
+    elif token_data.get("watch_labels"):
+        watch_labels = list(token_data["watch_labels"])
+    elif os.getenv("GMAIL_WATCH_LABELS"):
+        watch_labels = _parse_labels(os.getenv("GMAIL_WATCH_LABELS", ""))
+    else:
+        watch_labels = ["INBOX"]
+
     if args.topic:
-        result = _watch(token_data, args.topic)
+        result = _watch(token_data, args.topic, watch_labels)
         token_data["topic"] = args.topic
+        token_data["watch_labels"] = watch_labels
         token_data["history_id"] = result.get("historyId", "")
         token_data["watch_expiration"] = result.get("expiration", "")
-        print(f"watch registrado: historyId={token_data['history_id']} "
+        print(f"watch registrado: labels={','.join(watch_labels)} historyId={token_data['history_id']} "
               f"expira={token_data['watch_expiration']} (renovar con --watch-only cada día)")
     else:
         print("Sin --topic: no se llamó a users.watch (puedes hacerlo luego con --watch-only --topic ...)")

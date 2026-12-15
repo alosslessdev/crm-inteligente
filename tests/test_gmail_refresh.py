@@ -121,6 +121,16 @@ def test_gmail_mime_encodes_non_ascii_subject_and_decodes_it():
     assert channels._decode_mime_header("=?utf-8?q?Consulta_de_atenci=C3=B3n?=") == "Consulta de atención"
 
 
+def test_gmail_accepts_spam_only_when_watch_includes_spam(monkeypatch):
+    monkeypatch.setattr(channels, "gmail_own_address", lambda: "")
+    raw = _gmail_raw()
+    raw["labelIds"] = ["SPAM", "UNREAD"]
+    monkeypatch.setattr(settings, "gmail_watch_labels", ["INBOX"])
+    assert channels.GmailAdapter()._to_inbound(raw, "m1") is None
+    monkeypatch.setattr(settings, "gmail_watch_labels", ["INBOX", "SPAM"])
+    assert channels.GmailAdapter()._to_inbound(raw, "m1") is not None
+
+
 def test_gmail_ignores_automated_and_bounce_messages(monkeypatch):
     monkeypatch.setattr(channels, "gmail_own_address", lambda: "")
     adapter = channels.GmailAdapter()

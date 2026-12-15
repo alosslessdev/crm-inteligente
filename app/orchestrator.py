@@ -151,6 +151,27 @@ async def process_inbound(db: Session, contact: Contact, text: str, channel: str
     _log(db, conversation, "jev", "clasificar_mensaje", {"texto": text[:400]},
          {**classification, "duracion_ms": classification_ms}, inbound.id)
 
+    if classification.get("tipo_solicitud") == "no_consulta":
+        # No es una consulta ni un reclamo (spam, publicidad, phishing, avisos): se registra
+        # para trazabilidad pero no se responde ni se escala a un humano.
+        if not history:
+            conversation.status = "cerrada"
+        conversation.updated_at = now()
+        _log(db, conversation, "orquestador", "omitir_no_consulta",
+             {"intencion": classification["intent"],
+              "tipo_solicitud": classification.get("tipo_solicitud"),
+              "confianza": classification["confidence"],
+              "fuente": classification.get("source")},
+             {"respondido": False, "motivo": "no es consulta ni reclamo"}, inbound.id)
+        db.commit()
+        return {
+            "duplicate": False, "conversation_id": conversation.id,
+            "message_id": inbound.id, "reply_id": None,
+            "classification": classification, "route": "sin_respuesta",
+            "escalated": False, "reply": None,
+            "delivery": {"enviado": False, "detalle": "no_consulta: no se responde"},
+        }
+
     if classification["escalate"]:
         ticket = open_ticket(db, conversation, f"{classification['intent']}: {text[:180]}")
         conversation.status = "escalada"

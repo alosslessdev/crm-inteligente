@@ -387,7 +387,11 @@ class GmailAdapter(ChannelAdapter):
     def _to_inbound(self, raw: dict, message_id: str) -> InboundMessage | None:
         # Los mensajes enviados por este buzón (respuestas del CRM o pruebas a sí mismo)
         # llevan la etiqueta SENT; procesarlos como entrantes causaría un bucle de respuestas.
-        if "SENT" in (raw.get("labelIds") or []):
+        labels = {str(label).upper() for label in (raw.get("labelIds") or [])}
+        if "SENT" in labels:
+            return None
+        accepted = {str(label).upper() for label in (settings.gmail_watch_labels or ["INBOX"])}
+        if accepted and not (labels & accepted):
             return None
         headers_map = {h["name"].lower(): h["value"] for h in raw.get("payload", {}).get("headers", [])}
         sender = _decode_mime_header(headers_map.get("from", ""))
