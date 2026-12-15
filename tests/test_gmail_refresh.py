@@ -73,3 +73,21 @@ def test_gmail_static_token_without_refresh_config(monkeypatch):
     request = channels.get_adapter("email").build_request({"email": "cliente@example.com"}, "Hola")
     assert request is not None
     assert request["headers"]["Authorization"] == "Bearer solo-token"
+
+
+def test_gmail_ignores_messages_sent_by_own_mailbox():
+    raw = {
+        "id": "m1",
+        "threadId": "t1",
+        "labelIds": ["SENT", "INBOX"],
+        "snippet": "Respuesta del CRM",
+        "payload": {
+            "headers": [
+                {"name": "From", "value": "Soporte <soporte@example.com>"},
+                {"name": "Message-ID", "value": "<reply@example.com>"},
+            ],
+            "mimeType": "text/plain",
+            "body": {"data": "aG9sYQ"},
+        },
+    }
+    assert channels.GmailAdapter()._to_inbound(raw, "m1") is None
