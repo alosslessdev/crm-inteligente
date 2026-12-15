@@ -21,6 +21,7 @@
 | AI Development Log | `AI_DEVELOPMENT_LOG.md` y `docs/SPECS/ai-log.md` |
 | Especificaciones | `docs/SPECS/` |
 | Historial de cambios | `CHANGELOG.md` y `git log` |
+| Presentación (5 láminas) | `docs/PRESENTACION.pdf`, `docs/presentacion.html`, `docs/PRESENTACION.md` |
 
 ## Comandos de verificación
 
