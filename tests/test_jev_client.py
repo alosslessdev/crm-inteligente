@@ -35,7 +35,7 @@ ANSWERS = {
 
 
 def test_build_request_truncates_long_messages():
-    body = jev_client.build_request("x" * (jev_client.MAX_STATE_TEXT + 500), "email")
+    body = jev_client.build_request("x" * (jev_client.MAX_STATE_TEXT + 500), "email", "")
     assert len(body["state"]["mensaje"]) == jev_client.MAX_STATE_TEXT
 
 
