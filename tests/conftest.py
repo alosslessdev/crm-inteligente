@@ -26,6 +26,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.main import app  # noqa: E402
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _esquema_de_pruebas():
+    """Crea el esquema en la base temporal: hay módulos que no usan el cliente HTTP."""
+    from app.db import init_db
+
+    init_db()
+
+
 @pytest.fixture(scope="module")
 def client():
     with TestClient(app) as test_client:

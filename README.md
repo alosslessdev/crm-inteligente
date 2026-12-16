@@ -94,6 +94,9 @@ cliente por su canal y el ticket se cierra con CSAT.
 | GET | `/api/contacts`, `/api/contacts/{id}` | Directorio, historial, pedidos y solicitudes |
 | GET | `/api/conversations/{id}?ticket=…` | Historial (token de usuario o de invitado) |
 | GET/POST | `/api/tickets`, `/api/tickets/{id}/reply`, `/assign`, `/resolve` | Intervención humana |
+| GET | `/api/tickets/queue` | Cola priorizada del equipo humano (SLA incumplido primero) |
+| GET/POST | `/api/notifications`, `/api/notifications/{id}/read`, `/read-all` | Avisos del equipo humano dentro del CRM |
+| WS | `/ws/staff?token=…` | Avisos de escalado en tiempo real para el equipo |
 | GET | `/api/analytics/summary` | KPIs y series para los gráficos |
 | GET/POST | `/api/knowledge` | Documentos RAG (POST solo admin) |
 | GET | `/api/audit` | Registro de decisiones, herramientas y envíos |
@@ -117,6 +120,8 @@ Copiar `.env.example` a `.env` y exportar las variables necesarias. Las relevant
 - `JEV_ENGINE` (`opencode` | `openai` | `heuristico`), `JEV_MODEL`, `JEV_TIMEOUT`.
 - `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`: motor alternativo compatible con OpenAI.
 - `ESCALATION_CONFIDENCE` (0.62) y `RAG_MIN_SCORE` (0.16).
+- `SLA_MINUTOS_ALTA` (15), `SLA_MINUTOS_MEDIA` (240) y `SLA_MINUTOS_BAJA` (1440): compromiso de
+  respuesta del equipo humano según la prioridad del caso.
 - `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_VERIFY_TOKEN`, `GMAIL_CLIENT_ID`,
   `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `GMAIL_TOPIC`, `GMAIL_TOKEN`.
 - `CHANNEL_WEBHOOK_TOKEN`, `SECRET_KEY`.

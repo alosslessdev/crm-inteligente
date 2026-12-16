@@ -57,6 +57,10 @@ class Settings:
         # Colas y eventos: Redis para procesar mensajes entrantes y difundir respuestas.
         self.redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
         self.queue_backend = os.getenv("QUEUE_BACKEND", "redis").lower()  # redis|sync
+        # Compromiso de respuesta del equipo humano (SLA) por prioridad del ticket.
+        self.sla_minutes_alta = int(os.getenv("SLA_MINUTOS_ALTA", "15"))
+        self.sla_minutes_media = int(os.getenv("SLA_MINUTOS_MEDIA", "240"))
+        self.sla_minutes_baja = int(os.getenv("SLA_MINUTOS_BAJA", "1440"))
         self.worker_max_attempts = int(os.getenv("WORKER_MAX_ATTEMPTS", "3"))
         self.secret_key = os.getenv("SECRET_KEY", "cambiar-esta-clave-en-produccion")
         self.webhook_token = os.getenv("CHANNEL_WEBHOOK_TOKEN", "")

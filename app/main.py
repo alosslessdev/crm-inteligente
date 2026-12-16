@@ -11,9 +11,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from . import analytics, bootstrap, channels, rag
+from . import analytics, bootstrap, channels, identity, rag, tickets
 from .config import settings
-from .db import ActionLog, ChannelState, Contact, Conversation, KnowledgeDoc, Message, Order, SessionLocal, Solicitud, Ticket, User, get_db, now, uses_pgvector
+from .db import (ActionLog, ChannelState, Contact, Conversation, KnowledgeDoc, Message, Notification,
+                 Order, SessionLocal, Solicitud, Ticket, User, get_db, now, uses_pgvector)
 from .embeddings import embeddings
 from .events import bus
 from .llm_provider import engine_status
@@ -132,40 +133,23 @@ def conversation_public(conversation: Conversation) -> dict:
 
 
 def find_or_create_contact(db: Session, payload: dict) -> Contact:
-    """Identifica al cliente por correo, WhatsApp o teléfono; si no existe, lo crea."""
-    email = str(payload.get("email") or "").strip().lower()
-    whatsapp = str(payload.get("whatsapp") or "").strip()
-    phone = str(payload.get("phone") or "").strip()
-    channel = str(payload.get("channel") or "web")
+    """Identifica al cliente por sus detalles (correo, WhatsApp, teléfono, nombre).
 
-    contact = None
-    if email:
-        contact = db.query(Contact).filter(Contact.email == email).first()
-    if contact is None and whatsapp:
-        contact = db.query(Contact).filter(Contact.whatsapp == whatsapp).first()
-    if contact is None and phone:
-        contact = db.query(Contact).filter(Contact.phone == phone).first()
-
-    if contact is None:
-        contact = Contact(
-            name=str(payload.get("name") or "Cliente"),
-            email=email, phone=phone, whatsapp=whatsapp,
-            channels=[channel], tags=["contacto-nuevo"],
-        )
-        db.add(contact)
+    Un cliente que escribe por varios canales es **el mismo contacto**: si el mensaje trae
+    detalles que encajan con una ficha existente (ver `app/identity.py`), se reutiliza esa
+    ficha y se completan los canales que falten, en vez de duplicar al cliente.
+    """
+    match = identity.resolve(db, payload)
+    if match.mode == "detalles":
+        return identity.merge_details(db, match.contact, payload, match)
+    if match.mode == "identificador":
+        channel = str(payload.get("channel") or "web")
+        channels = list(match.contact.channels or [])
+        if channel not in channels:
+            match.contact.channels = [*channels, channel]
         db.flush()
-        return contact
-
-    if email and not contact.email:
-        contact.email = email
-    if whatsapp and not contact.whatsapp:
-        contact.whatsapp = whatsapp
-    if phone and not contact.phone:
-        contact.phone = phone
-    if channel not in (contact.channels or []):
-        contact.channels = [*(contact.channels or []), channel]
-    db.flush()
-    return contact
+        return match.contact
+    return match.contact
 
 
 def _deliver_human(db: Session, conversation: Conversation, message: Message) -> dict:
@@ -432,13 +416,67 @@ def list_tickets(status: str | None = None, db: Session = Depends(get_db),
         "channel": t.conversation.channel, "reason": t.reason,
         "status": t.status, "assignee_id": t.assignee_id,
         "created_at": t.created_at.isoformat(),
-        "priority": db.query(Message.priority).filter(
-            Message.conversation_id == t.conversation_id,
-            Message.direction == "entrante").order_by(Message.id).first()[0],
+        "priority": t.priority,
+        "sla": tickets.sla_state(t),
         "messages": [message_public(m) for m in db.query(Message)
                      .filter(Message.conversation_id == t.conversation_id)
                      .order_by(Message.id).all()],
     } for t in query.order_by(Ticket.id.desc()).all()]
+
+
+@app.get("/api/tickets/queue")
+def ticket_queue(db: Session = Depends(get_db),
+                  _: User = Depends(require_roles("agente", "supervisor"))) -> list[dict]:
+    """Cola priorizada del equipo humano: primero lo que incumple el SLA."""
+    return [{
+        "id": t.id, "conversation_id": t.conversation_id,
+        "contact_name": t.conversation.contact.name,
+        "channel": t.conversation.channel, "reason": t.reason,
+        "status": t.status, "assignee_id": t.assignee_id,
+        "created_at": t.created_at.isoformat(),
+        "sla": tickets.sla_state(t),
+    } for t in tickets.queue(db)]
+
+
+@app.get("/api/notifications")
+def list_notifications(unread: bool = False, db: Session = Depends(get_db),
+                       user: User = Depends(current_user)) -> list[dict]:
+    """Avisos del equipo humano dentro del CRM (escalados, SLA, asignaciones)."""
+    query = db.query(Notification).filter(
+        (Notification.target_role == user.role) | (Notification.user_id == user.id))
+    if unread:
+        query = query.filter(Notification.read_at.is_(None))
+    return [{
+        "id": n.id, "kind": n.kind, "title": n.title, "body": n.body,
+        "ticket_id": n.ticket_id, "conversation_id": n.conversation_id,
+        "leida": n.read_at is not None,
+        "created_at": n.created_at.isoformat(),
+    } for n in query.order_by(Notification.id.desc()).limit(50).all()]
+
+
+@app.post("/api/notifications/{notification_id}/read")
+def read_notification(notification_id: int, db: Session = Depends(get_db),
+                      user: User = Depends(current_user)) -> dict:
+    notification = db.get(Notification, notification_id)
+    if notification is None:
+        raise HTTPException(status_code=404, detail="Aviso no encontrado")
+    if notification.target_role != user.role and notification.user_id not in (None, user.id):
+        raise HTTPException(status_code=403, detail="El aviso no es tuyo")
+    if notification.read_at is None:
+        notification.read_at = now()
+        db.commit()
+    return {"ok": True, "id": notification.id}
+
+
+@app.post("/api/notifications/read-all")
+def read_all_notifications(db: Session = Depends(get_db),
+                           user: User = Depends(current_user)) -> dict:
+    updated = (db.query(Notification)
+               .filter((Notification.target_role == user.role) | (Notification.user_id == user.id))
+               .filter(Notification.read_at.is_(None)).update({Notification.read_at: now()},
+                                                             synchronize_session=False))
+    db.commit()
+    return {"ok": True, "actualizadas": updated}
 
 
 @app.post("/api/tickets/{ticket_id}/assign")
@@ -450,6 +488,7 @@ def assign_ticket(ticket_id: int, db: Session = Depends(get_db),
     ticket.assignee_id = user.id
     ticket.status = "en_atencion"
     ticket.conversation.assigned_to = user.id
+    tickets.mark_first_response(ticket)
     db.commit()
     return {"ok": True, "assignee": user_public(user)}
 
@@ -467,6 +506,7 @@ async def reply_ticket(ticket_id: int, payload: ReplyIn, db: Session = Depends(g
     ticket.assignee_id = user.id
     conversation.assigned_to = user.id
     conversation.status = "abierta"
+    tickets.mark_first_response(ticket)
     message = Message(
         conversation_id=conversation.id, direction="saliente", sender="humano",
         channel=conversation.channel, text=payload.text,
@@ -557,6 +597,24 @@ def audit(limit: int = Query(default=50, le=300), db: Session = Depends(get_db),
 
 
 # ---------- Tiempo real ----------
+@app.websocket("/ws/staff")
+async def websocket_staff(websocket: WebSocket, token: str) -> None:
+    """Canal del equipo humano: avisos de escalado en tiempo real."""
+    try:
+        payload = decode_token(token)
+        if payload.get("kind") != "user":
+            raise ValueError("token incorrecto")
+    except (KeyError, ValueError, TypeError):
+        await websocket.close(code=4401)
+        return
+    await manager.connect(tickets.STAFF_CHANNEL, websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        manager.disconnect(tickets.STAFF_CHANNEL, websocket)
+
+
 @app.websocket("/ws")
 async def websocket_chat(websocket: WebSocket, ticket: str, db: Session = Depends(get_db)) -> None:
     try:
