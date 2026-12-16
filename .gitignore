@@ -1,3 +1,10 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+data/*.db
+.env
+vendor/
+whatsapp-bridge/node_modules/
 data/whatsapp_auth/
 data/whatsapp_auth_user/
 data/gmail/

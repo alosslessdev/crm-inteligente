@@ -85,9 +85,17 @@ def _missing(variables: dict) -> list[str]:
 
 def _whatsapp_request():
     """Devuelve (petición, variables que faltan, destinatario)."""
+    provider = os.getenv("WHATSAPP_PROVIDER", settings.whatsapp_provider or "meta").lower()
+    settings.whatsapp_provider = provider
+    to = os.getenv("WHATSAPP_TEST_TO", "")
+    if provider == "baileys":
+        missing = _missing({"WHATSAPP_TEST_TO": to})
+        recipient = to or PLACEHOLDER_TO
+        request = channels.get_adapter("whatsapp").build_request({"whatsapp": recipient}, TEST_TEXT)
+        return request, missing, recipient
+
     token = os.getenv("WHATSAPP_TOKEN", "")
     phone_id = os.getenv("WHATSAPP_PHONE_ID", "")
-    to = os.getenv("WHATSAPP_TEST_TO", "")
     missing = _missing({"WHATSAPP_TOKEN": token, "WHATSAPP_PHONE_ID": phone_id, "WHATSAPP_TEST_TO": to})
 
     settings.whatsapp_token = token or PLACEHOLDER_TOKEN
@@ -151,10 +159,11 @@ def _dry_run() -> int:
     """Imprime la petición prevista de cada canal sin hacer ninguna llamada de red."""
     print("Simulación: no se envía nada.\n")
     whatsapp_request, whatsapp_missing, _ = _whatsapp_request()
+    whatsapp_title = channels.get_adapter("whatsapp").provider
     if whatsapp_request is not None:
-        _print_request("WhatsApp Cloud API", whatsapp_request)
+        _print_request(whatsapp_title, whatsapp_request)
     else:
-        print("--- WhatsApp Cloud API ---\n(no se puede construir la petición)\n")
+        print(f"--- {whatsapp_title} ---\n(no se puede construir la petición)\n")
     if whatsapp_missing:
         print("WhatsApp: variables sin definir -> " + ", ".join(whatsapp_missing) + "\n")
 
@@ -173,6 +182,7 @@ def _live() -> int:
     fallidos = 0
 
     whatsapp_request, whatsapp_missing, whatsapp_to = _whatsapp_request()
+    whatsapp_title = channels.get_adapter("whatsapp").provider
     if whatsapp_missing:
         print(f"WhatsApp: no se envía nada; faltan variables -> {', '.join(whatsapp_missing)}")
         fallidos += 1
@@ -181,7 +191,7 @@ def _live() -> int:
         fallidos += 1
     else:
         print(f"WhatsApp: enviando mensaje de prueba a {whatsapp_to}")
-        if not _send_live("WhatsApp Cloud API", whatsapp_request):
+        if not _send_live(whatsapp_title, whatsapp_request):
             fallidos += 1
 
     gmail_request, gmail_missing, gmail_to = _gmail_request()

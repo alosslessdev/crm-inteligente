@@ -1,5 +1,10 @@
 # Canales externos
 
+> Para usar WhatsApp sin la Cloud API de Meta (por ejemplo porque no llega el SMS de
+> verificación), el CRM incluye el proveedor `baileys` (WhatsApp Web por QR):
+> ver [`WHATSAPP_BAILEYS.md`](WHATSAPP_BAILEYS.md). El resto de este documento describe
+> la integración con la API oficial de Meta y Gmail.
+
 Los adaptadores de canal viven en `app/channels.py`. Cada uno traduce el payload real del
 proveedor a un `InboundMessage` (campos `external_id`, `text`, `contact`, `channel`) y expone
 `build_request(contact, text, context)` para construir la petición HTTP de salida sin

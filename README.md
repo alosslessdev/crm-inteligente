@@ -122,7 +122,8 @@ Copiar `.env.example` a `.env` y exportar las variables necesarias. Las relevant
 - `ESCALATION_CONFIDENCE` (0.62) y `RAG_MIN_SCORE` (0.16).
 - `SLA_MINUTOS_ALTA` (15), `SLA_MINUTOS_MEDIA` (240) y `SLA_MINUTOS_BAJA` (1440): compromiso de
   respuesta del equipo humano según la prioridad del caso.
-- `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_VERIFY_TOKEN`, `GMAIL_CLIENT_ID`,
+- `WHATSAPP_PROVIDER` (`meta` | `baileys`), `WHATSAPP_BRIDGE_URL`, `WHATSAPP_BRIDGE_TOKEN`,
+  `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_VERIFY_TOKEN`, `GMAIL_CLIENT_ID`,
   `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `GMAIL_TOPIC`, `GMAIL_TOKEN`.
 - `CHANNEL_WEBHOOK_TOKEN`, `SECRET_KEY`.
 
