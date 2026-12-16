@@ -73,6 +73,9 @@ class Contact(Base):
     channels: Mapped[list] = mapped_column(JSON, default=list)
     tags: Mapped[list] = mapped_column(JSON, default=list)
     notes: Mapped[str] = mapped_column(Text, default="")
+    # Cómo se resolvió la identidad del cliente (ver app/identity.py).
+    identity_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    identity_details: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
@@ -116,6 +119,10 @@ class Ticket(Base):
     reason: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default="pendiente")  # pendiente|en_atencion|resuelto
     assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # SLA: prioridad con la que se abre y momento en que debe tomar el equipo humano.
+    priority: Mapped[str] = mapped_column(String(20), default="media")
+    sla_due_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    first_response_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -161,7 +168,24 @@ class Opportunity(Base):
     contact_id: Mapped[int] = mapped_column(ForeignKey("contacts.id"))
     note: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(40), default="nueva")
+    # Identificador en el pipeline comercial externo (sistema simulado, ver app/agents.py).
+    external_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class Notification(Base):
+    """Aviso para el equipo humano dentro del CRM (escalado, SLA, asignación)."""
+    __tablename__ = "notifications"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    target_role: Mapped[str] = mapped_column(String(30), default="supervisor")
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    conversation_id: Mapped[int | None] = mapped_column(ForeignKey("conversations.id"), index=True)
+    ticket_id: Mapped[int | None] = mapped_column(ForeignKey("tickets.id"))
+    kind: Mapped[str] = mapped_column(String(40), default="escalado")
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text, default="")
+    read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
 
 
 class Solicitud(Base):

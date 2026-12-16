@@ -57,6 +57,10 @@ class Settings:
         # Colas y eventos: Redis para procesar mensajes entrantes y difundir respuestas.
         self.redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
         self.queue_backend = os.getenv("QUEUE_BACKEND", "redis").lower()  # redis|sync
+        # Compromiso de respuesta del equipo humano (SLA) por prioridad del ticket.
+        self.sla_minutes_alta = int(os.getenv("SLA_MINUTOS_ALTA", "15"))
+        self.sla_minutes_media = int(os.getenv("SLA_MINUTOS_MEDIA", "240"))
+        self.sla_minutes_baja = int(os.getenv("SLA_MINUTOS_BAJA", "1440"))
         self.worker_max_attempts = int(os.getenv("WORKER_MAX_ATTEMPTS", "3"))
         self.secret_key = os.getenv("SECRET_KEY", "cambiar-esta-clave-en-produccion")
         self.webhook_token = os.getenv("CHANNEL_WEBHOOK_TOKEN", "")
@@ -66,11 +70,24 @@ class Settings:
         self.whatsapp_token = os.getenv("WHATSAPP_TOKEN", "")
         self.whatsapp_phone_id = os.getenv("WHATSAPP_PHONE_ID", "")
         self.whatsapp_verify_token = os.getenv("WHATSAPP_VERIFY_TOKEN", "crm-verify")
-        # WhatsApp: "meta" (Cloud API, requiere token y número) o "baileys" (puente local por QR).
+        # WhatsApp: "meta" (Cloud API) o "baileys" (puente local por QR).
         self.whatsapp_provider = os.getenv("WHATSAPP_PROVIDER", "meta").lower()
         self.whatsapp_bridge_url = os.getenv("WHATSAPP_BRIDGE_URL", "http://127.0.0.1:8091").rstrip("/")
         self.whatsapp_bridge_token = os.getenv("WHATSAPP_BRIDGE_TOKEN", "")
         self.gmail_token = os.getenv("GMAIL_TOKEN", "")
+        # OAuth de Gmail: con client_id + client_secret + refresh_token el CRM renueva el
+        # access token automáticamente (ver scripts/gmail_oauth_setup.py).
+        self.gmail_client_id = os.getenv("GMAIL_CLIENT_ID", "")
+        self.gmail_client_secret = os.getenv("GMAIL_CLIENT_SECRET", "")
+        self.gmail_refresh_token = os.getenv("GMAIL_REFRESH_TOKEN", "")
+        self.gmail_topic = os.getenv("GMAIL_TOPIC", "")
+        # Etiquetas de Gmail que disparan notificaciones y se aceptan como entrantes.
+        # Por ejemplo "INBOX,SPAM" para vigilar también la carpeta de spam.
+        self.gmail_watch_labels = [
+            item.strip().upper()
+            for item in os.getenv("GMAIL_WATCH_LABELS", "INBOX").split(",")
+            if item.strip()
+        ]
 
     @property
     def uses_model(self) -> bool:
