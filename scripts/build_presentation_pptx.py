@@ -517,7 +517,7 @@ def slide_architecture(prs):
     svg_box(slide, sm, 532, 76, 264, 46,
             [("Clasificador JEV", 12.5, TEXT, True),
              ("opencode · Clef local opcional", 10.5, SUB, False)], "hi")
-    svg_box(slide, sm, 568, 146, 188, 38, [("Agente orquestador", 12, TEXT, True)])
+    svg_box(slide, sm, 528, 146, 276, 38, [("Agente orquestador", 12, TEXT, True)])
     svg_box(slide, sm, 528, 202, 84, 40,
             [("Ejecutor", 10.5, TEXT, True), ("pedidos · datos", 9, SUB, False)])
     svg_box(slide, sm, 622, 202, 80, 40,
@@ -562,13 +562,20 @@ def slide_architecture(prs):
         ([(598, 310), (598, 358), (846, 358)], False, False),
         # Pub/sub de Redis a la API/WebSockets
         ([(900, 104), (900, 68), (400, 68), (400, 76)], False, False),
-        # IA: JEV -> orquestador -> agentes / RAG / humano
+        # IA: JEV -> orquestador <-> agentes (tarea y resultado) / RAG / humano
         ([(664, 122), (664, 146)], False, False),
-        ([(662, 184), (662, 193), (570, 193), (570, 202)], False, False),
-        ([(662, 184), (662, 202)], False, False),
-        ([(662, 184), (662, 193), (758, 193), (758, 202)], False, False),
-        ([(568, 174), (520, 174), (520, 287), (528, 287)], False, False),
-        ([(756, 174), (818, 174), (818, 287), (806, 287)], False, False),
+        ([(570, 184), (570, 202)], True, False),
+        ([(662, 184), (662, 202)], True, False),
+        ([(758, 184), (758, 202)], True, False),
+        ([(528, 174), (520, 174), (520, 287), (528, 287)], False, False),
+        ([(804, 174), (818, 174), (818, 287), (806, 287)], False, False),
+        # Salidas de los agentes: herramientas sobre conocimiento / PostgreSQL
+        # Soporte -> Base de conocimiento (RAG)
+        ([(640, 242), (640, 264)], False, False),
+        # Ejecutor -> PostgreSQL (pedidos, contactos, solicitudes, acción auditada)
+        ([(560, 242), (560, 252), (870, 252), (870, 290)], False, False),
+        # Ventas -> PostgreSQL (oportunidades y pipeline externo simulado)
+        ([(804, 222), (900, 222), (900, 290)], False, False),
     ]
     for points, both, _ in blue_edges:
         pts = [(sm.x(x), sm.y(y)) for x, y in points]
@@ -585,11 +592,11 @@ def slide_architecture(prs):
     # Etiquetas de aristas
     for text, x, y, color in [
         ("métricas vía API", 150, 131, EDGE_LABEL),
-        ("encola crm:jobs", 620, 142, EDGE_LABEL),
+        ("encola crm:jobs", 700, 142, EDGE_LABEL),
         ("consume", 432, 320, EDGE_LABEL),
-        ("consulta SQL (métricas)", 670, 337, EDGE_LABEL),
+        ("consulta SQL", 515, 337, EDGE_LABEL),
         ("pub/sub", 906, 86, EDGE_LABEL),
-        ("RAG · pgvector", 664, 371, EDGE_LABEL),
+        ("RAG · pgvector", 612, 371, EDGE_LABEL),
         ("persiste", 650, 386, EDGE_LABEL),
         ("respuesta por WebSocket", 312, 424, AMBER),
         ("y por su canal (WhatsApp / Gmail)", 520, 446, AMBER),
