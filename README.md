@@ -185,7 +185,7 @@ Ver `docs/EVALUACION_JEV.md`.
 | Canal | Entrada | Salida |
 |---|---|---|
 | `web` | `POST /api/chat` | WebSocket |
-| `whatsapp` | Payload de WhatsApp Business Cloud API (o payload normalizado) | Graph API si hay `WHATSAPP_TOKEN` + `WHATSAPP_PHONE_ID` |
+| `whatsapp` | Payload de WhatsApp Business Cloud API, del puente Baileys o payload normalizado | Graph API si hay `WHATSAPP_TOKEN` + `WHATSAPP_PHONE_ID`; con `WHATSAPP_PROVIDER=baileys` responde por el puente local (ver `docs/WHATSAPP_BAILEYS.md`) |
 | `email` / `gmail` | Notificación Pub/Sub de Gmail (Push o Pull) o payload normalizado | Gmail API con OAuth y refresh automático; la respuesta mantiene el hilo (`In-Reply-To`, `References`, `threadId`); ver `docs/GMAIL_SETUP.md` |
 | otros | Payload normalizado `{"external_id","text","contact"}` | Sin envío; queda registrado |
 

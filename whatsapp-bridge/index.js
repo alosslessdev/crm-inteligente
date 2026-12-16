@@ -19,6 +19,11 @@
  *   BRIDGE_TOKEN            si se define, /send exige Authorization: Bearer <token>
  *   CRM_URL                 URL base del CRM (http://127.0.0.1:8000)
  *   CHANNEL_WEBHOOK_TOKEN   si se define, se envía como X-Webhook-Token al CRM
+ *   BRIDGE_FORWARD          "1" (por defecto) reenvía los entrantes al CRM; "0" deja la
+ *                           sesión solo como emisor (sesión del usuario simulada: sus
+ *                           mensajes van al CRM por /send, pero las respuestas del CRM
+ *                           no se reenvían, evitando realimentación)
+ *   BRIDGE_IGNORE_FROM      números separados por coma cuyos mensajes se descartan
  */
 import http from "node:http";
 import path from "node:path";
@@ -43,6 +48,13 @@ const AUTH_DIR = path.resolve(
 const TOKEN = process.env.BRIDGE_TOKEN || "";
 const CRM_URL = (process.env.CRM_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 const WEBHOOK_TOKEN = process.env.CHANNEL_WEBHOOK_TOKEN || "";
+const FORWARD = (process.env.BRIDGE_FORWARD || "1") !== "0";
+const IGNORE_FROM = new Set(
+  (process.env.BRIDGE_IGNORE_FROM || "")
+    .split(",")
+    .map((value) => value.replace(/\D/g, ""))
+    .filter(Boolean),
+);
 
 mkdirSync(AUTH_DIR, { recursive: true });
 
@@ -86,6 +98,8 @@ async function forwardToCrm(message) {
   if (!text || message.key?.fromMe || !isDirectChat(jid)) return;
 
   const phone = digits(jid.split("@")[0]);
+  if (IGNORE_FROM.has(phone)) return;
+  if (!FORWARD) return;
   const pushName = message.pushName || "";
   const externalId = String(message.key?.id || `${Date.now()}`);
   const payload = {
