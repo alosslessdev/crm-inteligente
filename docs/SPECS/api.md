@@ -25,7 +25,7 @@ HMAC firmado en cabecera `Authorization: Bearer <token>` (excepto endpoints púb
 
 ### GET /api/health
 - Auth: ninguna.
-- Respuesta 200: `{"status": "ok", "jev": {...}, "canales": [...], "cola": {...}, "vectores": {"pgvector", "dimension", "embeddings"}}`.
+- Respuesta 200: `{"status": "ok", "jev": {...}, "canales": [...], "whatsapp": {"proveedor": "meta|baileys", "bridge": str|null}, "cola": {...}, "vectores": {"pgvector", "dimension", "embeddings"}}`.
 
 ### GET /api/queue/status
 - Auth: usuario.
@@ -48,7 +48,13 @@ HMAC firmado en cabecera `Authorization: Bearer <token>` (excepto endpoints púb
 
 ### POST /api/channels/{channel}/webhook
 - Auth: `X-Webhook-Token` si `CHANNEL_WEBHOOK_TOKEN` está configurado.
-- Body: payload del proveedor (objeto JSON).
+- Body: payload del proveedor (objeto JSON). Formatos aceptados:
+  - `whatsapp` con `WHATSAPP_PROVIDER=baileys`: payload normalizado del puente
+    `{"external_id", "text", "contact": {"name", "whatsapp", "channel"}}`; con Meta Cloud API,
+    el payload de mensajes/estados.
+  - `email` / `gmail`: sobre Pub/Sub `{"message": {"data": "<base64url>", ...}}` (Push) o el mismo
+    sobre reenviado por `scripts/gmail_pull_bridge.py` (Pull); también payload normalizado.
+  - canal genérico: `{"external_id", "text", "contact"}`.
 - Respuesta 200: `{"proveedor": str, "total": int, "resultados": [...]}` (sync o encolado según cola).
 - Errores: 401 token de canal inválido.
 
@@ -106,6 +112,30 @@ HMAC firmado en cabecera `Authorization: Bearer <token>` (excepto endpoints púb
 - Respuesta 200: `{"ok": True, "status": "resuelto", "delivery": {...}}`.
 - Errores: 404 ticket no encontrado.
 
+### GET /api/tickets/queue
+- Auth: roles `agente` o `supervisor`.
+- Respuesta 200: lista de tickets abiertos ordenada por urgencia (primero SLA incumplido, luego
+  prioridad `alta < media < baja`, luego `sla_due_at` más próximo): `[{"id", "conversation_id",
+  "contact_name", "channel", "reason", "status", "assignee_id", "created_at", "sla": {"prioridad",
+  "sla_due_at", "vence_en_segundos", "infringido", "primera_respuesta_at", "cumplido"}}]`.
+- Notas: asignar (`/assign`) o responder (`/reply`) fija `first_response_at` la primera vez.
+
+## Avisos del equipo humano
+
+### GET /api/notifications
+- Auth: usuario. Query: `unread` (bool, opcional; si es `true` solo no leídos).
+- Respuesta 200: avisos del rol del usuario o dirigidos a su `user_id`, orden `id` desc, límite
+  50: `[{"id", "kind", "title", "body", "ticket_id", "conversation_id", "leida", "created_at"}]`.
+
+### POST /api/notifications/{notification_id}/read
+- Auth: usuario dueño del aviso (rol coincide o `user_id`).
+- Respuesta 200: `{"ok": True, "id": int}`.
+- Errores: 404 aviso no encontrado; 403 el aviso no es del usuario.
+
+### POST /api/notifications/read-all
+- Auth: usuario.
+- Respuesta 200: `{"ok": True, "actualizadas": int}`.
+
 ## Analítica, conocimiento y auditoría
 
 ### GET /api/analytics/summary
@@ -136,3 +166,9 @@ HMAC firmado en cabecera `Authorization: Bearer <token>` (excepto endpoints púb
 - Mensajes entrantes: JSON `{"text": str}` o texto plano.
 - Mensajes salientes: eventos `mensaje`, `escalado`, `resuelto` publicados por el bus.
 - Códigos de cierre: 4401 token inválido, 4404 conversación inexistente.
+
+### WS /ws/staff?token=...
+- Auth: token de usuario (Bearer equivalente en query `token`).
+- Mensajes salientes: eventos `{"type": "notificacion", "id", "titulo", "prioridad", "ticket_id",
+  "conversation_id"}` publicados en el canal staff del bus cuando se escala un caso.
+- Códigos de cierre: 4401 token inválido.

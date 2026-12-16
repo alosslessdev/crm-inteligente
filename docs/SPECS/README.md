@@ -14,5 +14,6 @@ del sistema y se corresponde con el código en `app/` y la documentación en `do
 | [data-model.md](data-model.md) | Modelo de datos: tablas, columnas, relaciones y correspondencia con `app/db.py`. |
 
 Referencias relacionadas: [ARQUITECTURA.md](../ARQUITECTURA.md), [ARQUITECTURA.mmd](../ARQUITECTURA.mmd),
-[CANALES.md](../CANALES.md), [CLEF_LOCAL.md](../CLEF_LOCAL.md), [EVALUACION_JEV.md](../EVALUACION_JEV.md),
-[DOCKER.md](../DOCKER.md).
+[CANALES.md](../CANALES.md), [GMAIL_SETUP.md](../GMAIL_SETUP.md),
+[WHATSAPP_BAILEYS.md](../WHATSAPP_BAILEYS.md), [CLEF_LOCAL.md](../CLEF_LOCAL.md),
+[EVALUACION_JEV.md](../EVALUACION_JEV.md), [DOCKER.md](../DOCKER.md) y [PRESENTACION.md](../PRESENTACION.md).

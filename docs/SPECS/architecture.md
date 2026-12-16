@@ -1,17 +1,18 @@
 # Arquitectura técnica
 
 Resumen de la arquitectura del sistema. Detalle por módulo en [`docs/ARQUITECTURA.md`](../ARQUITECTURA.md)
-y diagrama en [`docs/ARQUITECTURA.mmd`](../ARQUITECTURA.mmd).
+y diagrama final en [`docs/ARQUITECTURA.mmd`](../ARQUITECTURA.mmd).
 
 ## Capas
 
 | Capa | Implementación |
 |---|---|
-| Presentación | `web/` (SPA sin build: dashboard, contactos, bandeja, chat, conocimiento, auditoría) |
-| Comunicación | `app/main.py` (API REST), `/ws` (WebSocket), `app/channels.py` (adaptadores de canal) |
-| Inteligencia | `app/jev.py` (clasificador JEV), `app/orchestrator.py`, `app/agents.py` (agentes con herramientas), `app/rag.py`, `app/llm_provider.py` |
-| Intervención humana | `GET/POST /api/tickets/...` y bandeja en la UI, con respuesta de vuelta al cliente por su canal |
-| Datos | `app/db.py` (PostgreSQL+pgvector o SQLite), `ActionLog` (auditoría), `KnowledgeDoc` (vectores), `app/queue.py` y `app/events.py` (Redis) |
+| Presentación | `web/` (SPA sin build: dashboard, contactos, bandeja con cola SLA y avisos, chat, conocimiento, auditoría) |
+| Comunicación | `app/main.py` (API REST), `/ws` (chat) y `/ws/staff` (avisos al equipo), `app/channels.py` (adaptadores de canal), `whatsapp-bridge/` (puente Baileys) |
+| Inteligencia | `app/jev.py` + `app/jev_client.py` (clasificador JEV), `app/orchestrator.py`, `app/agents.py` (10 herramientas, 4 externas simuladas), `app/rag.py`, `app/embeddings.py`, `app/llm_provider.py` |
+| Identidad | `app/identity.py` (consolidación del cliente entre canales por identificadores y detalles) |
+| Intervención humana | `app/tickets.py` (prioridad, SLA, cola, avisos), `GET/POST /api/tickets/...`, `/api/notifications`, bandeja en la UI |
+| Datos | `app/db.py` (PostgreSQL+pgvector o SQLite), `ActionLog` (auditoría), `KnowledgeDoc` (vectores), `Notification`, `app/queue.py` y `app/events.py` (Redis) |
 
 ## Procesos
 
@@ -21,6 +22,11 @@ y diagrama en [`docs/ARQUITECTURA.mmd`](../ARQUITECTURA.mmd).
 - Ollama (puerto 11434): embeddings y modelo de los agentes.
 - PostgreSQL + pgvector (puerto 5432): datos del CRM y vectores.
 - Redis (puerto 6379): cola de trabajos y bus de eventos.
+- `wa-bridge` (puerto 8091): sesión Baileys del **CRM** (envía las respuestas).
+- `wa-bridge-user` (puerto 8092, opcional): sesión Baileys del **usuario simulado**; no reenvía
+  al CRM (`BRIDGE_FORWARD=0`, `BRIDGE_IGNORE_FROM`).
+- Gmail: suscripción Pub/Sub (`gmail-push-sub`) en modo Push al webhook del CRM o modo Pull con
+  `scripts/gmail_pull_bridge.py`; `users.watch` renovado por timer diario.
 
 ## Puertos
 
@@ -28,6 +34,8 @@ y diagrama en [`docs/ARQUITECTURA.mmd`](../ARQUITECTURA.mmd).
 |---|---|---|
 | crm-server | 8000 | Gateway REST + WebSocket |
 | clef-server | 8081 | Clef-Flash 9B local |
+| wa-bridge | 8091 | Puente Baileys del CRM (QR) |
+| wa-bridge-user | 8092 | Puente Baileys de usuario simulado (opcional) |
 | Ollama | 11434 | Embeddings y modelo de agentes |
 | PostgreSQL + pgvector | 5432 | Datos y vectores |
 | Redis | 6379 | Cola y pub/sub |
@@ -38,8 +46,25 @@ y diagrama en [`docs/ARQUITECTURA.mmd`](../ARQUITECTURA.mmd).
 - Backend: FastAPI, SQLAlchemy, PostgreSQL con pgvector o SQLite, Redis.
 - Inferencia JEV: Clef (Jev/SystemOne), opencode, API compatible OpenAI, modo heurístico.
 - Embeddings: Ollama (`nomic-embed-text`), API compatible OpenAI o respaldo determinista con hashing.
+- Puente WhatsApp: Node.js + `@whiskeysockets/baileys` (QR, sin app de Meta).
 - Frontend: vanilla JS servido como archivos estáticos.
-- Pruebas: pytest (76 unitarias + 5 de infraestructura).
+- Pruebas: pytest (`116 passed, 7 skipped`; los 7 omitidos son infraestructura/integración
+  opt-in con `CRM_INFRA=1` o `JEV_INTEGRATION=1`) y CI GitHub Actions en Python 3.11/3.12.
+
+## Diagrama final
+
+`docs/ARQUITECTURA.mmd` incorpora, además de las capas del diagrama conceptual original:
+
+- **Autenticación y roles** (`admin`, `agente`, `supervisor`) en el gateway.
+- **Worker** como consumidor explícito de Redis y **bus de eventos** (pub/sub) hacia los
+  WebSocket.
+- **Canales concretos**: Gmail + Cloud Pub/Sub, WhatsApp (Baileys/Meta) y webhook genérico.
+- **Resolución de identidad** entre canales antes de reutilizar/crear el contacto.
+- **Cola humana** con prioridad, SLA y **notificaciones** (`notifications` + `/ws/staff`).
+- **Ingesta de conocimiento** (documento → embedding → pgvector) y **evaluación** del clasificador.
+- **Sistemas externos simulados** (ERP, envíos, pagos, CRM externo) tras las herramientas.
+- pgvector dentro de PostgreSQL (sin un "Vector Store" separado) y dashboards que consultan
+  la API, no la base directamente.
 
 ## Decisiones
 
@@ -62,14 +87,29 @@ y diagrama en [`docs/ARQUITECTURA.mmd`](../ARQUITECTURA.mmd).
   descarta duplicados antes de procesar.
 - **Aislamiento de pedidos por contacto**: `consultar_pedido` solo devuelve el pedido si su
   `contact_id` coincide con el de la conversación.
-- **Auditoría**: cada clasificación, herramienta, respuesta humana y envío se registra en
-  `action_logs` con payload y resultado.
+- **Identidad conservadora**: identificador exacto o teléfono equivalente une siempre; el nombre
+  solo une si hay una única ficha con ese nombre normalizado y sin datos en conflicto; nombres
+  ambiguos o datos en conflicto crean ficha nueva. La decisión queda en `identity_details`.
+- **SLA y prioridad en la cola humana**: prioridad derivada de la intención de JEV y SLA
+  configurable por prioridad (`SLA_MINUTOS_ALTA/MEDIA/BAJA`); la cola coloca primero lo que ya
+  incumplió el SLA.
+- **Baileys para WhatsApp**: permite una demo real sin app de Meta ni plantillas aprobadas. La
+  sesión se marca disponible y sincroniza historial; los chats con JID `@lid` se resuelven al
+  teléfono con el mapeo LID→teléfono persistido por Baileys.
+- **Gmail con OAuth**: `GMAIL_CLIENT_ID/SECRET/REFRESH_TOKEN` renuevan el access token con
+  caché; `GMAIL_TOKEN` queda como alternativa estática. El adaptador ignora `SENT`, el propio
+  buzón y `+alias`, y correos automáticos/rebotes/listas para evitar bucles.
+- **Auditoría**: cada clasificación, herramienta, respuesta humana, envío y decisión de identidad
+  se registra en `action_logs` (o en `contacts.identity_details`).
 
 Flujo de un mensaje:
 
 ```
 canal -> adaptador + deduplicación por external_id -> cola Redis (o directo si sync)
--> worker: JEV clasifica -> orquestador: escalar o elegir agente
--> agente elige y ejecuta herramienta -> respuesta persistida, publicada y entregada por canal
+-> worker: JEV clasifica -> orquestador: ignorar no_consulta / escalar o elegir agente
+-> identidad: reutilizar o crear contacto (canales consolidados)
+-> agente elige y ejecuta herramienta (del CRM o externa simulada)
+-> respuesta persistida, publicada y entregada por canal
+-> si escala: ticket con prioridad + SLA, aviso al supervisor y entrada en cola priorizada
 -> auditoría de cada paso
 ```

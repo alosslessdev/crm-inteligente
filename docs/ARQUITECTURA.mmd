@@ -1,14 +1,16 @@
-%% Arquitectura del CRM inteligente: réplica del diagrama conceptual del proyecto.
+%% Arquitectura final del CRM inteligente.
 %% Capas: presentación · comunicación · inteligencia artificial · datos.
-%% Los nombres de los nodos son los del diagrama original; entre paréntesis, la implementación actual.
+%% Diagrama final alineado con el diagrama conceptual del proyecto y con la implementación real.
 %% Render: https://mermaid.live  |  GitHub muestra los .mmd como texto y los .md como diagrama.
-%% Diferencias justificadas respecto al dibujo original (ver Correcciones en ARQUITECTURA.md):
-%%   1. El dashboard NO lee PostgreSQL directo: pasa por el API Gateway (DASH -> GW -> PG).
-%%   2. La intervención humana vuelve al cliente por WebSocket y por su canal.
-%%   3. Redis pub/sub y la cola son explícitos; Vector Store es knowledge_docs.embedding (pgvector).
+%% Correcciones respecto al diagrama original (detalle en docs/ARQUITECTURA.md):
+%%   1. El dashboard NO lee PostgreSQL directo: consume la API (DASH -.-> GW).
+%%   2. La intervención humana cierra el ciclo: responde por WebSocket y por el canal del cliente.
+%%   3. Vector Store es knowledge_docs.embedding dentro de PostgreSQL (extensión pgvector).
+%%   4. Se añaden los componentes reales: auth/roles, worker + cola, bus pub/sub, puentes de
+%%      canal (Baileys, Gmail + Pub/Sub), identidad entre canales, SLA/avisos y evaluación JEV.
 
 flowchart TB
-  U["Usuarios del CRM"]
+  U["Usuarios del CRM<br/>(admin · agente · supervisor)"]
   CL["Clientes"]
 
   subgraph PRES["Capa de presentación"]
@@ -16,67 +18,88 @@ flowchart TB
     DASH["Dashboards y gráficos"]
     CONT["Gestión de contactos"]
     CHAT["Ventana de chat"]
+    BANDEJA["Bandeja humana<br/>(cola SLA · campanita de avisos)"]
   end
 
   subgraph COM["Capa de comunicación"]
-    GW["API Gateway / Backend<br/>(FastAPI :8000)"]
-    WS["WebSockets<br/>(/ws + Redis pub/sub)"]
-    INT["Integración de canales<br/>(WhatsApp · Gmail · web hook)"]
+    GW["API Gateway / Backend<br/>(FastAPI :8000 · auth y roles)"]
+    WS["WebSockets<br/>(/ws chat · /ws/staff avisos)"]
+    INT["Integración de canales<br/>(adaptadores + webhooks)"]
+    BRIDGE["Puente WhatsApp Baileys<br/>(QR local · :8091 CRM · :8092 usuario)"]
+    GMAIL["Gmail + Cloud Pub/Sub<br/>(OAuth · watch INBOX,SPAM · Push/Pull)"]
+    WORKER["crm-worker<br/>(consume la cola y publica eventos)"]
   end
 
   subgraph IA["Capa de inteligencia artificial"]
     CLS["Clasificador de mensajes / JEV<br/>(Clef-Flash 9B local)"]
-    ORQ["Agente orquestador"]
+    ORQ["Agente orquestador<br/>(política de escalado · no_consulta)"]
+    IDN["Identidad del cliente<br/>(consolidación entre canales)"]
     EJE["Agentes ejecutores"]
     SOP["Agente de soporte"]
     VEN["Agente de ventas"]
-    RAG["Base de conocimiento / RAG<br/>(pgvector)"]
+    RAG["Base de conocimiento / RAG"]
     HUM["Intervención humana"]
+    SLA["Prioridad · SLA · cola y avisos<br/>(tickets + notifications)"]
+    EXT["Sistemas externos simulados<br/>(ERP · envíos · pagos · CRM externo)"]
+    EVAL["Evaluación JEV<br/>(40 casos etiquetados)"]
   end
 
   subgraph DAT["Capa de datos"]
     PG[("PostgreSQL<br/>(+ pgvector)")]
-    RED[("Redis / Colas")]
     VS[("Vector Store<br/>(knowledge_docs.embedding)")]
+    RED[("Redis / Colas<br/>(crm:jobs · pub/sub)")]
   end
 
   U --> APP
-  CL --> CHAT
-  CL --> INT
   APP --> DASH
   APP --> CONT
   APP --> CHAT
+  APP --> BANDEJA
+  CL --> CHAT
+  CL --> BRIDGE
+  CL --> GMAIL
 
   DASH -.->|"consulta métricas"| GW
   CONT --> GW
+  BANDEJA --> GW
   CHAT --> WS
   CHAT --> GW
 
   GW --> WS
   GW --> INT
-  INT --> CLS
-  WS --> HUM
+  INT --> BRIDGE
+  INT --> GMAIL
+  BRIDGE -->|"webhook normalizado"| INT
+  GMAIL -->|"notificación Pub/Sub"| INT
+  GW -->|"encola mensaje"| RED
 
+  RED --> WORKER
+  WORKER --> CLS
   CLS --> ORQ
-  ORQ --> EJE
-  ORQ --> SOP
-  ORQ --> VEN
+  CLS -.->|"métricas"| EVAL
+  ORQ --> IDN
+  ORQ -->|"responder"| EJE
+  ORQ -->|"responder"| SOP
+  ORQ -->|"responder"| VEN
   ORQ --> RAG
-  ORQ --> HUM
-  SOP --> HUM
-  VEN --> HUM
-  EJE --> HUM
-  RAG --> HUM
-  %% Corrección 2 visible: la intervención humana vuelve al cliente por WebSocket y por su canal.
+  ORQ -->|"escalar"| HUM
+  EJE --> EXT
+  VEN --> EXT
+  EJE --> PG
+  SOP --> PG
+  VEN --> PG
+  IDN --> PG
+  RAG --> VS
+  HUM --> SLA
+  SLA -->|"aviso al supervisor"| RED
+
   HUM -->|"respuesta"| WS
   HUM -->|"envío por canal"| INT
-  HUM --> RED
+  WORKER --> PG
+  WORKER -->|"publica eventos"| RED
+  RED -->|"pub/sub"| WS
 
-  %% Corrección 1: DASH -> GW -> PG, sin lectura directa del dashboard a la base.
   GW --> PG
   INT --> PG
-  ORQ --> PG
-  RED --> PG
-  RAG --> VS
-  %% Corrección 3 visible: la difusión de respuestas pasa por Redis pub/sub.
-  WS -->|"pub/sub"| RED
+  GW --> RED
+  PG ---|"extensión pgvector"| VS

@@ -130,7 +130,7 @@ Copiar `.env.example` a `.env` y exportar las variables necesarias. Las relevant
 ## Pruebas
 
 ```bash
-python -m pytest -q                     # 57 pruebas deterministas (SQLite, sin cola ni modelo)
+python -m pytest -q                     # 116 passed, 7 skipped (SQLite, sin cola ni modelo)
 JEV_INTEGRATION=1 python -m pytest -q -k opencode   # JEV real con opencode
 
 # Integración contra PostgreSQL+pgvector y Redis reales
@@ -139,6 +139,10 @@ DATABASE_URL=postgresql+psycopg://postgres:crm@localhost:5432/crm_test \
 REDIS_URL=redis://localhost:6379/1 \
 QUEUE_BACKEND=redis \
 python -m pytest -q tests/test_infra.py
+
+# E2E de WhatsApp real con las dos sesiones Baileys (usuario → CRM → respuesta)
+CRM_INFRA=1 DATABASE_URL=postgresql+psycopg://postgres:crm@localhost:5432/crm \
+python -m pytest -q tests/test_whatsapp_e2e.py
 ```
 
 Las pruebas de infraestructura verifican la extensión `vector`, el tipo de columna, el índice

@@ -7,11 +7,11 @@ Diagrama de alto nivel en Mermaid: [`ARQUITECTURA.mmd`](ARQUITECTURA.mmd) (se ab
 
 | Capa del diagrama | Implementación en este proyecto |
 |---|---|
-| Capa de presentación | `web/` (SPA sin build: dashboard, contactos, bandeja, chat, conocimiento, auditoría) |
-| Capa de comunicación | `app/main.py` (API Gateway REST), `/ws` (WebSocket), `app/channels.py` (adaptadores de canal) |
-| Capa de inteligencia artificial | `jev.py` (clasificador JEV), `orchestrator.py` (agente orquestador), `agents.py` (agentes con herramientas), `rag.py` (base de conocimiento), `llm_provider.py` (inferencia) |
-| Intervención humana | `GET/POST /api/tickets/...` + bandeja en la UI, con respuesta de vuelta al cliente por su canal |
-| Capa de datos | `db.py` (PostgreSQL con pgvector o SQLite), `ActionLog` (auditoría), `KnowledgeDoc` (vectores), `queue.py` y `events.py` (Redis) |
+| Capa de presentación | `web/` (SPA sin build: dashboard, contactos, bandeja con cola SLA y avisos, chat, conocimiento, auditoría) |
+| Capa de comunicación | `app/main.py` (API Gateway REST + auth/roles), `/ws` (chat), `/ws/staff` (avisos), `app/channels.py` (adaptadores), `whatsapp-bridge/` (Baileys) |
+| Capa de inteligencia artificial | `jev.py`/`jev_client.py` (clasificador JEV), `orchestrator.py` (orquestador), `agents.py` (10 herramientas; 4 externas simuladas), `identity.py` (identidad), `rag.py` + `embeddings.py` (conocimiento), `llm_provider.py` (inferencia) |
+| Intervención humana | `tickets.py` (prioridad, SLA, cola, avisos) + `GET/POST /api/tickets/...` + `/api/notifications` + bandeja en la UI; respuesta al cliente por su canal y CSAT |
+| Capa de datos | `db.py` (PostgreSQL con pgvector o SQLite), `ActionLog` (auditoría), `KnowledgeDoc` (vectores), `Notification`, `ChannelState`, `queue.py` y `events.py` (Redis) |
 
 ### Correcciones aplicadas al diagrama
 
@@ -23,7 +23,21 @@ Diagrama de alto nivel en Mermaid: [`ARQUITECTURA.mmd`](ARQUITECTURA.mmd) (se ab
 4. Las reglas de escalado están en `jev.escalation_policy`, no implicadas: confianza baja,
    intenciones `queja`, `cancelacion`, `dato_sensible`, `solicita_humano`, agente sugerido
    `humano` o `requiere_autorizacion`.
-5. Cada decisión, herramienta y envío se registra en `ActionLog` con payload y resultado.
+5. Cada decisión, herramienta y envío se registra en `ActionLog` con payload y resultado; la
+   decisión de identidad se audita en `contacts.identity_details`.
+6. **Autenticación y roles** (`admin`, `agente`, `supervisor`) en el gateway, con token HMAC.
+7. **Worker explícito** (`crm-worker`) como consumidor de la cola Redis y **bus de eventos**
+   (pub/sub) que difunde las respuestas a los WebSocket.
+8. **Canales reales**: chat web, Gmail (OAuth + `users.watch` `INBOX,SPAM` + Cloud Pub/Sub Push
+   o Pull), WhatsApp (Baileys con puente local QR o Meta Cloud API) y webhook genérico. El
+   adaptador de Gmail filtra `SENT`, el propio buzón/+alias y automáticos/rebotes/listas.
+9. **Identidad del cliente entre canales** (`app/identity.py`) y **sistemas externos simulados**
+   (ERP, envíos, pagos, CRM externo) declarados como tales.
+10. **Cola humana con SLA y avisos internos**: prioridad, vencimiento, primera respuesta, cola
+    priorizada y `notifications` + `/ws/staff` (sin correos de aviso al equipo).
+11. pgvector es una extensión de **PostgreSQL** (no un almacén vectorial separado) y la
+    **evaluación** del clasificador (`app/evaluation.py` + `data/evaluation/jev_dataset.jsonl`)
+    forma parte del sistema.
 
 ## JEV (clasificador)
 
@@ -124,7 +138,7 @@ identificador recibido en `opportunities.external_id`.
 | `notifications` | Avisos del equipo humano dentro del CRM (escalados, SLA) |
 | `solicitudes` | Solicitudes creadas por los agentes (tipo, descripción, estado) |
 | `action_logs` | Auditoría de JEV, agentes, herramientas, humanos y envíos |
-| `knowledge_docs` | Documentos con vector TF-IDF de 256 dimensiones |
+| `knowledge_docs` | Documentos con vector (pgvector; embeddings reales 768 dims o respaldo hash 256) |
 | `orders`, `opportunities` | Datos que los agentes consultan o crean |
 
 ## Identidad del cliente entre canales
@@ -195,8 +209,9 @@ adaptador recurre a una sincronización de la bandeja reciente cuando el histori
 ## Evaluación
 
 `tests/test_crm.py` cubre el pipeline con un modelo simulado y, con `JEV_INTEGRATION=1`, con
-opencode real. Para el informe final se recomienda un conjunto de 30–50 mensajes etiquetados y
-reportar precisión por intención, matriz de confusión y tasa de escalado por umbral.
+opencode real. Además `app/evaluation.py` + `data/evaluation/jev_dataset.jsonl` (40 mensajes
+etiquetados) calculan precisión, recall y F1 por intención, matriz de confusión, métricas de
+escalado y barrido de umbrales; `scripts/evaluate_jev.py` escribe los informes en `reports/`.
 
 ## Embeddings y base vectorial
 
@@ -212,8 +227,11 @@ léxico basado en hashing.
 ## Migraciones de esquema
 
 `create_all()` no altera tablas existentes, así que `app/migrations.py` aplica los cambios
-incrementales: columnas `provider_message_id`, `thread_id` y `subject` en `messages`, y el
-cambio de dimensión de `knowledge_docs.embedding` (con recreación del índice ivfflat).
+incrementales: columnas `provider_message_id`, `thread_id` y `subject` en `messages`;
+`contacts.identity_confidence` e `identity_details`; `tickets.priority`, `sla_due_at` y
+`first_response_at` (con backfill de prioridad y SLA para tickets previos);
+`opportunities.external_id`; tabla `notifications`; y el cambio de dimensión de
+`knowledge_docs.embedding` (con recreación del índice ivfflat).
 
 ## Evaluación de JEV
 
@@ -224,8 +242,9 @@ en `reports/`.
 
 ## Base vectorial (pgvector)
 
-`knowledge_docs.embedding` es `vector(256)` en PostgreSQL y JSON en SQLite (`VectorType` en
-`db.py`). `init_db()` crea la extensión y el índice:
+`knowledge_docs.embedding` es `vector(N)` en PostgreSQL y JSON en SQLite (`VectorType` en
+`db.py`); `N` es `VECTOR_DIM` (256 por defecto para el respaldo hash, 768 con `nomic-embed-text`,
+alignado automáticamente al arrancar). `init_db()` crea la extensión y el índice:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS vector;
@@ -233,8 +252,8 @@ CREATE INDEX IF NOT EXISTS knowledge_docs_embedding_idx
   ON knowledge_docs USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100);
 ```
 
-`rag.retrieve()` calcula el vector de la consulta con el mismo TF-IDF con hashing y ejecuta la
-búsqueda en el motor:
+`rag.retrieve()` calcula el vector de la consulta con el motor de embeddings configurado y
+ejecuta la búsqueda en el motor:
 
 ```sql
 SELECT id, 1 - (embedding <=> CAST(:qv AS vector)) AS score
@@ -262,11 +281,15 @@ consecutivos.
 
 ## Paso a producción
 
-- **Embeddings reales**: sustituir el TF-IDF con hashing por un modelo de embeddings y mantener
-  pgvector (la interfaz `rag.retrieve` no cambia).
 - **Escalado horizontal**: ya hay pub/sub entre procesos; falta desplegar varios workers y APIs
   detrás de un balanceador y vigilar `crm:jobs:failed`.
-- **Canales reales**: credenciales de WhatsApp Business Cloud API y Gmail con Pub/Sub; el webhook
-  de verificación ya está implementado.
-- **Seguridad**: HTTPS, `SECRET_KEY` real, rotación de tokens, permisos por tenant y
-  cumplimiento de datos personales (consentimiento y retención de conversaciones).
+- **Canales**: Gmail (OAuth + Pub/Sub Push o Pull) y WhatsApp (Baileys con QR o Meta Cloud API)
+  ya funcionan con credenciales reales en la demo. En producción conviene un dominio HTTPS
+  propio (no un túnel temporal), validar la firma `X-Hub-Signature-256` de Meta y OIDC en
+  Pub/Sub, y programar la renovación del `users.watch` de Gmail.
+- **Integraciones externas**: ERP, envíos, pagos y CRM externo están simulados; sustituirlos
+  por APIs reales detrás de las mismas herramientas.
+- **Datos y seguridad**: migraciones con Alembic, multi-tenant, rate limiting y paginación,
+  `SECRET_KEY` real, rotación de tokens, consentimiento y retención de datos personales.
+- **Evaluación**: ampliar el conjunto etiquetado (hoy 40 casos) y repetir el barrido de
+  umbrales con tráfico real.

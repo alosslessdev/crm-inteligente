@@ -86,7 +86,7 @@
     agentes que ejecutan acciones y colaboración humano–máquina.</p>
   <div class="chips">
     <span class="chip"><b>JEV</b> Clef-Flash 9B local</span>
-    <span class="chip"><b>Agentes</b> 6 herramientas</span>
+    <span class="chip"><b>Agentes</b> 10 herramientas</span>
     <span class="chip"><b>FastAPI</b> + WebSockets</span>
     <span class="chip"><b>PostgreSQL</b> + pgvector</span>
     <span class="chip"><b>Redis</b> cola + pub/sub</span>
@@ -117,8 +117,8 @@
   <div class="strip">
     <span><b>1–2 s</b> respuesta en el chat</span>
     <span><b>40 casos</b> etiquetados para evaluar JEV</span>
-    <span><b>76 + 5</b> pruebas automatizadas</span>
-    <span><b>3</b> servicios locales supervisados</span>
+    <span><b>116</b> pruebas pasando (7 opt-in)</span>
+    <span><b>4</b> procesos locales supervisados</span>
   </div>
   <div class="footer"><span>CRM Inteligente</span><span>2 / 5</span></div>
 </section>
@@ -278,8 +278,8 @@
       <div class="flow">
         <div class="step"><div class="num">1</div><div><h3>Entra un mensaje</h3><p>Web, WhatsApp o Gmail → adaptador del canal, deduplicación por <code>external_id</code> y cola Redis.</p></div></div>
         <div class="step"><div class="num">2</div><div><h3>JEV clasifica (modelo de decisiones)</h3><p>Preguntas tipadas <code>choice</code> / <code>score</code> / <code>noul</code> a Clef-Flash 9B local: intención, categoría, prioridad, tipo de solicitud, confianza, agente sugerido y probabilidad de escalado.</p></div></div>
-        <div class="step"><div class="num">3</div><div><h3>El orquestador decide</h3><p>Agente sugerido (ejecutor · soporte · ventas) o derivación a humano por confianza, intención sensible o probabilidad <code>noul ≥ 0.7</code>.</p></div></div>
-        <div class="step"><div class="num">4</div><div><h3>El agente actúa y responde</h3><p>Elige herramienta (modelo generativo local), la ejecuta, audita el paso y entrega la respuesta por WebSocket o por el canal.</p></div></div>
+        <div class="step"><div class="num">3</div><div><h3>El orquestador decide</h3><p>Agente sugerido (ejecutor · soporte · ventas) o derivación a humano por confianza, intención sensible o probabilidad <code>noul ≥ 0.7</code>; lo que no es consulta ni reclamo (<code>no_consulta</code>) no se responde.</p></div></div>
+        <div class="step"><div class="num">4</div><div><h3>El agente actúa y responde</h3><p>Consolida la identidad del cliente entre web, WhatsApp y correo; elige y ejecuta la herramienta, audita el paso y entrega la respuesta por WebSocket o por el canal.</p></div></div>
       </div>
       <div class="tools">
         <div class="tool"><code>consultar_pedido</code></div>
@@ -288,6 +288,10 @@
         <div class="tool"><code>consultar_solicitud</code></div>
         <div class="tool"><code>consultar_base_conocimiento</code></div>
         <div class="tool"><code>registrar_oportunidad</code></div>
+        <div class="tool"><code>consultar_erp</code> · simulada</div>
+        <div class="tool"><code>consultar_envio</code> · simulada</div>
+        <div class="tool"><code>generar_pago</code> · simulada</div>
+        <div class="tool"><code>sincronizar_crm_externo</code> · simulada</div>
       </div>
     </div>
     <div>
@@ -326,24 +330,24 @@
       <h2>Verificado en ejecución</h2>
       <ul class="checks">
         <li><span class="ok">✓</span><div><b>Chat completo en 1–2 s</b>: mensaje → cola Redis → worker → JEV (Clef local) → agente → WebSocket.</div></li>
-        <li><span class="ok">✓</span><div><b>Handoff humano</b>: caso escalado → bandeja → respuesta y cierre con CSAT → mensaje al chat del cliente.</div></li>
-        <li><span class="ok">✓</span><div><b>Dashboard</b> con 8 KPIs y 5 gráficos, incluido el tiempo medio de clasificación de JEV.</div></li>
-        <li><span class="ok">✓</span><div><b>Persistencia real</b>: PostgreSQL 17 + pgvector con <code>vector(768)</code>, Redis con cola y pub/sub.</div></li>
-        <li><span class="ok">✓</span><div><b>Pruebas</b>: 76 unitarias deterministas + 5 de infraestructura contra PostgreSQL y Redis reales.</div></li>
-        <li><span class="ok">✓</span><div><b>Docker</b>: imagen con opencode y JEV verificado dentro del contenedor; documentación de 9 secciones para Clef local.</div></li>
+        <li><span class="ok">✓</span><div><b>Canales reales</b>: Gmail (OAuth + watch INBOX,SPAM + Pub/Sub, responde en el mismo hilo) y WhatsApp con Baileys (dos sesiones, E2E usuario 63140303 → CRM 63140302 → respuesta).</div></li>
+        <li><span class="ok">✓</span><div><b>Colaboración IA–humano</b>: identidad única entre web/WhatsApp/correo; handoff con prioridad y SLA, cola priorizada, avisos en la campanita y por /ws/staff, CSAT.</div></li>
+        <li><span class="ok">✓</span><div><b>Agentes</b>: 10 herramientas (6 sobre el CRM + 4 externas simuladas: ERP, envíos, pagos y CRM externo); dashboard con 8 KPIs y 5 gráficos.</div></li>
+        <li><span class="ok">✓</span><div><b>Persistencia real</b>: PostgreSQL 17 + pgvector con <code>vector(768)</code>, Redis con cola y pub/sub, Clef-Flash 9B local con GPU.</div></li>
+        <li><span class="ok">✓</span><div><b>Pruebas</b>: 116 pasando (7 opt-in de infraestructura/E2E) — identidad, SLA, Gmail, Baileys, infraestructura real y E2E de WhatsApp; CI en Python 3.11/3.12.</div></li>
       </ul>
     </div>
     <div class="panel" style="border-left:3px solid #d29922">
       <h2 style="color:#e8c76a">Pendiente y próximos pasos</h2>
       <ul class="checks">
-        <li><span class="todo">→</span><div><b>Credenciales reales de WhatsApp y Gmail</b>: los adaptadores están implementados y probados con payloads reales; falta la app de Meta + webhook HTTPS y el OAuth de Gmail + Pub/Sub con <code>users.watch</code>.</div></li>
-        <li><span class="todo">→</span><div><b>Endurecimiento</b>: firma <code>X-Hub-Signature-256</code> de Meta, validación OIDC de Pub/Sub, renovación del watch de Gmail y del token OAuth.</div></li>
+        <li><span class="todo">→</span><div><b>Endurecimiento de canales</b>: firma <code>X-Hub-Signature-256</code> de Meta, validación OIDC de Pub/Sub y dominio HTTPS propio (el túnel temporal es solo demo). El token OAuth y el watch de Gmail ya se renuevan automáticamente.</div></li>
         <li><span class="todo">→</span><div><b>Producción</b>: rate limiting y paginación, migraciones con Alembic, multi-tenant y retención de datos.</div></li>
+        <li><span class="todo">→</span><div><b>Integraciones reales</b>: sustituir ERP, envíos, pagos y CRM externo simulados por APIs reales detrás de las mismas herramientas.</div></li>
         <li><span class="todo">→</span><div><b>Evaluación</b>: ampliar el conjunto etiquetado (hoy 40 casos) para comparar con más potencia Clef frente al respaldo heurístico.</div></li>
       </ul>
     </div>
   </div>
-  <p class="end muted small">Repositorio: github.com/alosslessdev/crm-inteligente · rama main + PR de entrega · Documentación: README, docs/ARQUITECTURA, docs/SPECS</p>
+  <p class="end muted small">Repositorio: github.com/alosslessdev/crm-inteligente · rama main · PRs #7, #9, #10 y #11 integrados · Documentación: README, docs/ARQUITECTURA, docs/SPECS</p>
   <div class="footer"><span>Gracias</span><span>5 / 5</span></div>
 </section>
 

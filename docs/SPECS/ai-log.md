@@ -70,3 +70,72 @@ Cada entrada debe indicar modelo, tarea delegada, resultado y verificación.
 - Resultado: documentación de especificación alineada con el código.
 - Verificación: enlaces internos y ausencia de marcadores pendientes.
 - Notas: modelo usado como apoyo al desarrollo; no forma parte del runtime del CRM.
+
+### 2026-12-15 — Gmail OAuth, watch INBOX/SPAM y filtros anti-bucle
+- Modelo: asistente de desarrollo (opencode-go / deepseek-v4.1-flash) + configuración humana
+  en Google Cloud Console y consentimiento OAuth en el navegador.
+- Tarea delegada: refresco automático del access token (`gmail_access_token`), scripts
+  `gmail_oauth_setup.py` (Desktop + `users.watch`) y `gmail_pull_bridge.py` (Pull), watch
+  `INBOX,SPAM` con timer diario, filtros contra bucles/rebotes/listas/+alias y MIME RFC 2047;
+  `tipo_solicitud=no_consulta` sin respuesta ni escalado.
+- Archivos tocados: `app/channels.py`, `app/config.py`, `app/jev_client.py`,
+  `app/orchestrator.py`, `scripts/gmail_oauth_setup.py`, `scripts/gmail_pull_bridge.py`,
+  `docs/GMAIL_SETUP.md`, `tests/test_gmail_refresh.py`, `tests/test_jev_client.py`.
+- Resultado: correo real recibido por Pub/Sub Push, clasificado con Clef, respondido en el mismo
+  hilo; rebotes ignorados; spam publicitario sin respuesta y consulta legítima en Spam sí
+  respondida.
+- Verificación: `pytest` (83→86 passed, 6 skipped en la rama), pruebas reales con
+  `timesearchinquiries@gmail.com`, 5 pruebas de refresco/MIME/filtros.
+- Notas: el túnel HTTPS es solo para la demo (alternativa Pull sin túnel documentada); la
+  creación del cliente OAuth Desktop es manual (no disponible por `gcloud`).
+
+### 2026-12-15 — WhatsApp Baileys con dos sesiones
+- Modelo: asistente de desarrollo + subagente de infraestructura (`TunnelFixer`) + escaneo de QR
+  humano en dos teléfonos.
+- Tarea delegada: puente Node `whatsapp-bridge/` (Baileys 7, QR local, `/health`, `/qr.png`,
+  `/send`), presencia disponible y sincronización de historial (causa de que no llegaran
+  `messages.upsert`), resolución de JID LID → teléfono, dos sesiones (CRM 63140302 y usuario
+  63140303) con `BRIDGE_FORWARD=0` / `BRIDGE_IGNORE_FROM` para evitar realimentación, y script
+  E2E con mensajes naturales identificados por `provider_message_id`.
+- Archivos tocados: `whatsapp-bridge/index.js`, `app/channels.py`, `app/config.py`,
+  `app/main.py`, `scripts/check_whatsapp_e2e.py`, `tests/test_whatsapp_baileys.py`,
+  `tests/test_whatsapp_e2e.py`, `docs/WHATSAPP_BAILEYS.md`.
+- Resultado: ciclo real usuario→CRM→JEV→respuesta por Baileys sin bucles; mensajes de prueba
+  naturales (sin marca `e2e` en el texto).
+- Verificación: `CRM_INFRA=1 pytest tests/test_whatsapp_e2e.py` (1 passed), E2E con tarjeta
+  `[OK]` en 9 pasos, suites pasando en `main`.
+- Notas: Baileys no usa la app de Meta; una sesión = un número. El 502 del túnel era
+  `crm-server` caído, no un problema de facturación.
+
+### 2026-12-16 — Identidad entre canales, sistemas simulados y cola humana con SLA
+- Modelo: asistente de desarrollo + subagente de interfaz (UI) para la campanita y la cola SLA.
+- Tarea delegada:
+  - `app/identity.py`: consolidación del cliente por identificadores exactos, teléfono con otro
+    formato y detalles del cliente (nombre normalizado único sin conflictos), con auditoría en
+    `contacts.identity_confidence`/`identity_details`.
+  - `app/agents.py`: cuatro herramientas externas simuladas y deterministas (`consultar_erp`,
+    `consultar_envio`, `generar_pago`, `sincronizar_crm_externo`) con origen declarado, y
+    sincronización de oportunidades del agente de ventas.
+  - `app/tickets.py`: prioridad, SLA por prioridad, cola priorizada, primera respuesta y avisos
+    (`notifications`, `/ws/staff`).
+  - `web/`: campanita de avisos con contador y bloque «Cola priorizada (SLA)».
+- Archivos tocados: `app/identity.py`, `app/tickets.py`, `app/agents.py`,
+  `app/orchestrator.py`, `app/main.py`, `app/db.py`, `app/migrations.py`, `app/config.py`,
+  `web/app.js`, `web/index.html`, `web/styles.css`, `tests/test_identity.py`,
+  `tests/test_agents_mock.py`, `tests/test_tickets_sla.py`, `tests/test_api_escalado.py`.
+- Resultado: cliente web+WhatsApp consolidado en un solo contacto; caso escalado con prioridad
+  `alta`, SLA y aviso al supervisor; UI verificada en navegador.
+- Verificación: `pytest` **116 passed, 7 skipped** en `main`; prueba en caliente de identidad y
+  escalado; captura de la bandeja con cola SLA y campanita.
+
+### 2026-12-16 — Cierre de entrega (documentación, PRs y CI)
+- Modelo: asistente de desarrollo + revisión humana.
+- Tarea delegada: actualización de specs, AI log, changelog, diagrama final, presentación y guía
+  de entrega; merge de PRs #9, #10 y #11; corrección de sintaxis Python 3.11 en
+  `scripts/evaluate_jev.py`; cierre de issues.
+- Archivos tocados: `ENTREGA.md`, `AI_DEVELOPMENT_LOG.md`, `CHANGELOG.md`, `docs/SPECS/*`,
+  `docs/ARQUITECTURA.md`, `docs/ARQUITECTURA.mmd`, `docs/PRESENTACION.md`,
+  `docs/presentacion.html`, `docs/PRESENTACION.pdf`, `scripts/evaluate_jev.py`.
+- Resultado: `main` con todos los PRs integrados, CI verde y las siete issues cerradas.
+- Verificación: `python3 -m pytest -q` → 116 passed, 7 skipped; CI Python 3.11/3.12; revisión
+  de enlaces y del diagrama Mermaid.

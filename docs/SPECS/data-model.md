@@ -44,6 +44,8 @@ Directorio centralizado.
 | channels | JSON | default [] |
 | tags | JSON | default [] |
 | notes | Text | default "" |
+| identity_confidence | Float | nullable (última decisión de identidad) |
+| identity_details | JSON | default [] (últimas 10 decisiones: modo, confianza, motivos, canal) |
 | created_at | DateTime | default now() |
 
 ### conversations
@@ -92,11 +94,30 @@ Casos escalados.
 | conversation_id | Integer | FK conversations.id, index |
 | reason | Text | |
 | status | String(20) | default "pendiente" (pendiente/en_atencion/resuelto) |
+| priority | String(20) | default "media" (alta/media/baja) |
 | assignee_id | Integer | FK users.id, nullable |
+| sla_due_at | DateTime | nullable (vencimiento del SLA al abrir el ticket) |
+| first_response_at | DateTime | nullable (primera respuesta humana) |
 | created_at | DateTime | default now() |
 | resolved_at | DateTime | nullable |
 
 Relación: `conversation` (joined).
+
+### notifications
+Avisos del equipo humano dentro del CRM (escalados, SLA, asignaciones).
+
+| Columna | Tipo | Restricciones |
+|---|---|---|
+| id | Integer | PK |
+| target_role | String(30) | default "supervisor" |
+| user_id | Integer | FK users.id, nullable |
+| conversation_id | Integer | FK conversations.id, index |
+| ticket_id | Integer | FK tickets.id |
+| kind | String(40) | default "escalado" |
+| title | String(200) | |
+| body | Text | default "" |
+| read_at | DateTime | nullable |
+| created_at | DateTime | default now(), index |
 
 ### action_logs
 Auditoría.
@@ -146,6 +167,7 @@ Oportunidades creadas por ventas.
 | contact_id | Integer | FK contacts.id |
 | note | Text | |
 | status | String(40) | default "nueva" |
+| external_id | String(80) | nullable (pipeline comercial externo simulado, `OPP-…`) |
 | created_at | DateTime | default now() |
 
 ### solicitudes
@@ -167,12 +189,17 @@ Solicitudes creadas por agentes.
 - `conversations 1..* messages`
 - `conversations 1..1 ticket` (cuando se escala)
 - `conversations 1..* action_logs`
+- `conversations 1..* notifications`, `tickets 1..* notifications` (nullable)
 - `contacts 1..* orders`, `opportunities`, `solicitudes`
-- `users 1..* tickets` (assignee), `conversations` (assigned_to)
+- `users 1..* tickets` (assignee), `conversations` (assigned_to), `notifications` (user_id)
 - `messages 0..1 action_logs` (message_id)
 
 ## Correspondencia
 
 Todas las tablas se crean con `Base.metadata.create_all` en `init_db()` y los cambios
-incrementales (columnas de correo y dimensión de embedding) se aplican en `app/migrations.py`.
+incrementales se aplican en `app/migrations.py`: columnas de correo (`provider_message_id`,
+`thread_id`, `subject`), `contacts.identity_confidence`/`identity_details`,
+`tickets.priority`/`sla_due_at`/`first_response_at` (con backfill de prioridad y SLA para
+tickets existentes), `opportunities.external_id`, tabla `notifications`, y el cambio de
+dimensión de `knowledge_docs.embedding` (con recreación del índice ivfflat).
 `uses_pgvector()` indica si el motor activo es PostgreSQL con pgvector.
