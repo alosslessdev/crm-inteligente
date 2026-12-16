@@ -114,7 +114,8 @@ def _print_summary(report: dict) -> None:
     confusion = report.get("matriz_confusion", {})
     intents = list(confusion.keys())
     header = "".join(f"{name[:9]:>11}" for name in intents)
-    print(f"{'real\\pred':<20}{header}")
+    etiqueta = "real\\pred"
+    print(f"{etiqueta:<20}{header}")
     for real, counts in confusion.items():
         row = "".join(f"{counts.get(other, 0):>11}" for other in intents)
         print(f"{real:<20}{row}")
