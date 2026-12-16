@@ -76,23 +76,32 @@ funcionando si no se define el trío client/secret/refresh.
 
 ### Opción A — Push (ya configurado y verificado)
 
-La suscripción `gmail-push-sub` apunta a:
+La suscripción `gmail-push-sub` apunta al endpoint Push vigente, que se consulta con:
 
+```bash
+~/google-cloud-sdk/bin/gcloud pubsub subscriptions describe gmail-push-sub \
+  --project=crm-inteligente-2026 --format='value(pushConfig.pushEndpoint)'
 ```
-https://e1f97a4682c56b.app.lhr.life/api/channels/email/webhook
-```
 
-La URL la mantiene el servicio de usuario `crm-tunnel.service` (systemd + linger, con script
-`/tmp/crm-tunnel-supervisor.sh`), que reconecta el túnel de localhost.run si cae y **actualiza
-automáticamente** el endpoint de Pub/Sub cuando cambia el subdominio. La URL vigente también se
-escribe en `/tmp/lhr-current-url`. Es un túnel temporal: si el servicio no está activo o no hay
-red, los mensajes quedan retenidos en la suscripción (ack deadline 60 s) y se pueden recuperar
-con Pull.
+La URL la mantiene el servicio de usuario `crm-tunnel.service` (systemd + linger), ejecutando
+`scripts/crm_tunnel_supervisor.sh`. El túnel usa **Pinggy por el puerto 443**
+(`ssh -T -p 443 -R 0:127.0.0.1:8000 a.pinggy.io`), porque `localhost.run` dejó de responder en
+su puerto 22 (`No route to host`) y el Push quedaba en 502. Cada sesión gratuita de Pinggy dura
+60 minutos y al reconectar cambia el subdominio: el supervisor espera a que la nueva URL
+responda `200` en `/api/health`, **actualiza automáticamente** `pushEndpoint` con `gcloud pubsub
+subscriptions modify-push-config` y escribe la URL vigente en `/tmp/tunnel-current-url` (y en
+`/tmp/lhr-current-url` por compatibilidad). Es un túnel temporal de demo: si el servicio no está
+activo o no hay red, los mensajes quedan retenidos en la suscripción (ack deadline 60 s) y se
+pueden recuperar con Pull.
 
-Verificado: un mensaje publicado en `gmail-push` fue entregado por Pub/Sub al webhook y el CRM
-respondió `200 OK`.
+Verificado el 2026-12-16: un correo real de `ppaanncchhoo507@gmail.com` a
+`timesearchinquiries@gmail.com` llegó por Pub/Sub Push al webhook en la URL de Pinggy, JEV lo
+clasificó con `source=opencode` (`consulta_general`, confianza 0.96) y el CRM respondió en el
+mismo hilo (`In-Reply-To`/`References`). Además se mató la sesión SSH a propósito: el supervisor
+reconectó, actualizó el endpoint y Pub/Sub volvió a entregar `200 OK`.
 
-Logs: `journalctl --user -u crm-tunnel -n 30 --no-pager` y `/tmp/lhr-tunnel-supervisor.log`.
+Logs: `journalctl --user -u crm-tunnel -n 30 --no-pager` y `/tmp/crm-tunnel-supervisor.log`.
+
 
 ### Opción B — Pull (sin túnel ni URL pública)
 
