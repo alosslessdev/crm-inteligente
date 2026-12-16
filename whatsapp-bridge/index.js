@@ -28,7 +28,7 @@
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
@@ -89,7 +89,49 @@ function extractText(message) {
 }
 
 function isDirectChat(jid) {
-  return typeof jid === "string" && jid.endsWith("@s.whatsapp.net");
+  // WhatsApp puede entregar el chat como JID normal (@s.whatsapp.net) o como identidad
+  // ligada (@lid); ambos son chats directos.
+  return typeof jid === "string"
+    && (jid.endsWith("@s.whatsapp.net") || jid.endsWith("@lid"));
+}
+
+function lidToPhoneFromDisk(lid) {
+  // Baileys persiste el mapeo identidad ligada <-> teléfono en el directorio de
+  // credenciales: `lid-mapping-<lid>_reverse.json` contiene el teléfono del contacto.
+  const file = path.join(AUTH_DIR, `lid-mapping-${lid}_reverse.json`);
+  if (!existsSync(file)) return "";
+  try {
+    return digits(readFileSync(file, "utf8"));
+  } catch {
+    return "";
+  }
+}
+
+async function resolveSenderPhone(message) {
+  // Devuelve el teléfono del remitente resolviendo el JID LID si hace falta.
+  const key = message?.key || {};
+  const direct = [key.participant, key.remoteJid, message?.message?.sender]
+    .filter((jid) => typeof jid === "string" && jid.endsWith("@s.whatsapp.net"))
+    .map((jid) => digits(jid.split("@")[0]))
+    .find(Boolean);
+  if (direct) return direct;
+
+  const lid = [key.remoteJid, key.participant, message?.message?.senderLid]
+    .filter((jid) => typeof jid === "string" && jid.endsWith("@lid"))
+    .map((jid) => jid.split("@")[0])
+    .find(Boolean);
+  if (!lid) return "";
+
+  const fromDisk = lidToPhoneFromDisk(lid);
+  if (fromDisk) return fromDisk;
+
+  try {
+    const pnJid = await sock?.signalRepository?.lidMapping?.getPNForLID(lid);
+    return pnJid ? digits(String(pnJid).split("@")[0]) : "";
+  } catch (error) {
+    console.error(`[entrante] no se pudo resolver el LID ${lid}: ${error.message}`);
+    return "";
+  }
 }
 
 async function forwardToCrm(message) {
@@ -97,7 +139,11 @@ async function forwardToCrm(message) {
   const jid = message.key?.remoteJid || "";
   if (!text || message.key?.fromMe || !isDirectChat(jid)) return;
 
-  const phone = digits(jid.split("@")[0]);
+  const phone = await resolveSenderPhone(message);
+  if (!phone) {
+    console.error("[entrante] no se pudo determinar el teléfono del remitente");
+    return;
+  }
   if (IGNORE_FROM.has(phone)) return;
   if (!FORWARD) return;
   const pushName = message.pushName || "";
@@ -144,8 +190,11 @@ async function start() {
     version,
     logger,
     printQRInTerminal: false,
-    syncFullHistory: false,
-    markOnlineOnConnect: false,
+    // WhatsApp entrega las notificaciones de mensajes a los dispositivos vinculados solo
+    // cuando estos están "disponibles": sin presencia ni sincronización completa, el puente
+    // se conecta pero nunca recibe los eventos `messages.upsert` de los clientes.
+    syncFullHistory: true,
+    markOnlineOnConnect: true,
   });
 
   sock.ev.on("creds.update", saveCreds);
@@ -163,6 +212,9 @@ async function start() {
       latestQr = null;
       me = sock.user?.id || null;
       console.log(`[baileys] conectado como ${me}`);
+      // Presencia "disponible": sin ella WhatsApp no empuja las notificaciones de mensajes
+      // a este dispositivo vinculado.
+      sock.sendPresenceUpdate("available").catch(() => {});
     }
     if (connection === "close") {
       connected = false;
@@ -182,8 +234,12 @@ async function start() {
   });
 
   sock.ev.on("messages.upsert", ({ messages, type }) => {
-    if (type !== "notify") return;
     for (const message of messages || []) {
+      console.log(
+        `[evento] tipo=${type} jid=${message.key?.remoteJid || "-"} ` +
+        `deYo=${Boolean(message.key?.fromMe)} texto=${String(extractText(message.message) || "").slice(0, 60)}`,
+      );
+      if (type !== "notify") continue;
       forwardToCrm(message).catch((error) =>
         console.error(`[entrante] error inesperado: ${error.message}`),
       );

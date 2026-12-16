@@ -79,10 +79,35 @@ sequenceDiagram
     B1-->>B2: llega a la sesión del usuario (no se reenvía)
 ```
 
+## Comprobación end-to-end
+
+Con las dos sesiones conectadas y el CRM levantado:
+
+```bash
+DATABASE_URL=postgresql+psycopg://postgres:crm@localhost:5432/crm \
+  python3 scripts/check_whatsapp_e2e.py --timeout 90
+```
+
+El script envía un WhatsApp desde la sesión del usuario al número del CRM y comprueba que:
+las dos sesiones están conectadas, el CRM registra el mensaje entrante, JEV lo clasifica, el
+agente genera respuesta y la entrega por el puente queda registrada como enviada.
+
+Como prueba de integración de pytest (usa la base real):
+
+```bash
+CRM_INFRA=1 DATABASE_URL=postgresql+psycopg://postgres:crm@localhost:5432/crm \
+  REDIS_URL=redis://localhost:6379/0 python3 -m pytest tests/test_whatsapp_e2e.py
+```
+
 ## Notas y límites
 
 - WhatsApp Web puede cerrar la sesión (`code 515`): el puente reconecta solo; si aparece
   `loggedOut` hay que volver a escanear el QR.
+- El puente fija presencia "disponible" y sincroniza el historial al conectar: sin eso WhatsApp
+  no empuja las notificaciones de mensajes al dispositivo vinculado y el CRM no recibe nada.
+- WhatsApp entrega los chats con JID de identidad ligada (`…@lid`). El puente resuelve esa
+  identidad al número real (mapeo que Baileys persiste en el directorio de credenciales) para
+  poder mostrar el contacto y dirigir la respuesta.
 - Las respuestas salen desde el número vinculado; no hay plantillas aprobadas de Meta.
 - El puente es un proceso local: en producción iría detrás de una URL HTTPS (como el webhook de
   Pub/Sub de Gmail) o dentro de la misma red del CRM.
