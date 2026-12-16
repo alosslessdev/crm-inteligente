@@ -553,7 +553,8 @@ def slide_architecture(prs):
         ([(466, 13), (496, 13), (496, 158), (480, 158)], False, False),
         # Cola: API -> Redis -> crm-worker -> JEV
         ([(440, 118), (440, 130), (846, 130)], False, False),
-        ([(488, 130), (488, 342), (846, 342)], False, False),
+        # Dashboards: el frontend llama a la API y la API consulta PostgreSQL
+        ([(480, 110), (488, 110), (488, 342), (846, 342)], False, False),
         ([(846, 144), (834, 144), (834, 324), (320, 324), (320, 280)], False, False),
         ([(480, 256), (510, 256), (510, 98), (532, 98)], False, False),
         # Persistencia
@@ -586,6 +587,7 @@ def slide_architecture(prs):
         ("métricas vía API", 150, 131, EDGE_LABEL),
         ("encola crm:jobs", 620, 142, EDGE_LABEL),
         ("consume", 432, 320, EDGE_LABEL),
+        ("consulta SQL (métricas)", 670, 337, EDGE_LABEL),
         ("pub/sub", 906, 86, EDGE_LABEL),
         ("RAG · pgvector", 664, 371, EDGE_LABEL),
         ("persiste", 650, 386, EDGE_LABEL),
