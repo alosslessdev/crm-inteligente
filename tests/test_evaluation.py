@@ -35,7 +35,7 @@ def _dataset_item(identifier: str, texto: str, intent: str, escalado: bool = Fal
 
 def _fake_classifier(responses: dict[str, dict]):
     """Devuelve una replacement de `complete_json` que responde por texto."""
-    def complete_json(system: str, user: str) -> dict:
+    def complete_json(system: str, user: str, engine: str | None = None) -> dict:
         for texto, payload in responses.items():
             if texto in user:
                 return dict(payload)

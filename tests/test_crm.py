@@ -10,7 +10,7 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-from app import agents, channels, jev
+from app import agents, channels, jev, llm_provider
 from app.config import settings
 from app.db import Contact, Conversation, Message, SessionLocal, Solicitud
 from app.jev import escalation_policy, heuristic_classify
@@ -20,7 +20,7 @@ from app.llm_provider import InferenceError, extract_json
 def _model(monkeypatch, jev_payload: dict, tool_payload: dict | None = None) -> None:
     """Activa el motor opencode con respuestas simuladas."""
     monkeypatch.setattr(settings, "jev_engine", "opencode")
-    monkeypatch.setattr(jev, "complete_json", lambda system, user: jev_payload)
+    monkeypatch.setattr(jev, "complete_json", lambda system, user, engine=None: jev_payload)
     if tool_payload is not None:
         monkeypatch.setattr(agents, "complete_json", lambda system, user: tool_payload)
 
@@ -72,10 +72,27 @@ def test_jev_normalizes_invalid_model_output(monkeypatch):
     assert result["escalate"] is False
 
 
+def test_jev_uses_jev_engine_even_if_agents_use_another(monkeypatch):
+    monkeypatch.setattr(settings, "jev_engine", "opencode")
+    monkeypatch.setattr(settings, "agent_engine_explicit", "openai")
+    seen: dict = {}
+
+    def fake_complete(system: str, user: str, engine: str | None = None) -> str:
+        seen["engine"] = engine
+        return ('{"intent":"saludo","category":"general","priority":"baja",'
+                '"tipo_solicitud":"saludo","confidence":0.9,"agente_sugerido":"ninguno",'
+                '"requiere_autorizacion":false,"entidades":{},"razon":"saludo"}')
+
+    monkeypatch.setattr(llm_provider, "complete", fake_complete)
+    result = jev.classify("hola")
+    assert seen["engine"] == "opencode"
+    assert result["source"] == "opencode"
+
+
 def test_jev_falls_back_when_model_fails(monkeypatch):
     monkeypatch.setattr(settings, "jev_engine", "opencode")
 
-    def boom(system: str, user: str) -> dict:
+    def boom(system: str, user: str, engine: str | None = None) -> dict:
         raise InferenceError("sin modelo")
 
     monkeypatch.setattr(jev, "complete_json", boom)
