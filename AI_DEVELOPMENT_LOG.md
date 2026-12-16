@@ -29,6 +29,8 @@ Registro de desarrollo asistido por IA para la entrega del proyecto. Documento r
 | 2026-12-16 | Herramientas externas simuladas y sincronización del agente de ventas | agente | `tests/test_agents_mock.py` |
 | 2026-12-16 | Prioridad, SLA, cola priorizada y avisos para el equipo humano | agente + subagente UI | `tests/test_tickets_sla.py`, `tests/test_api_escalado.py`, UI en navegador |
 | 2026-12-16 | Empaquetado de entrega (specs, AI log, diagrama, presentación) y merge de PRs | humano + agente | `pytest` 116 passed / 7 skipped, problemas cerrados, CI 3.11 |
+| 2026-12-16 | Presentación editable en PPTX (5 láminas A4, diagrama nativo y notas del orador) | agente + subagente PPTX | generación con `python-pptx`, conversión LibreOffice y revisión visual de las 5 láminas |
+| 2026-12-16 | JEV en ejecución pasa a `opencode` sin Clef local: enrutado por `JEV_ENGINE` independiente de `AGENT_ENGINE` | agente + subagente de motor | `pytest` 117 passed / 7 skipped; 4 mensajes reales por cola con `source=opencode`; `/api/health`; `clef-server` detenido |
 
 ## Verificación final (2026-12-16)
 
@@ -43,3 +45,21 @@ Registro de desarrollo asistido por IA para la entrega del proyecto. Documento r
   evaluación).
 - UI verificada en navegador: login supervisor, campanita de avisos y cola priorizada (SLA) con
   cuenta atrás.
+
+## Actualización (2026-12-16) — JEV con opencode y presentación PPTX
+
+- **JEV**: `app/llm_provider.py::complete` y `complete_json` aceptan `engine` explícito;
+  `app/jev.py::classify` pasa `engine=settings.jev_engine`. Así el clasificador usa
+  `JEV_ENGINE=opencode` aunque los agentes sigan con `AGENT_ENGINE=openai` (Ollama). Test de
+  regresión: `test_jev_uses_jev_engine_even_if_agents_use_another`.
+- **Despliegue**: `crm-server` y `crm-worker` reiniciados con `JEV_ENGINE=opencode`,
+  `JEV_MODEL=opencode/deepseek-v4.1-flash-free`, `OPENCODE_BIN=/home/asdf/.opencode/bin/opencode`;
+  `clef-server` detenido para no consumir GPU/batería (reactivable si se necesita).
+- **Verificación en caliente**: `/api/health` → `jev.motor=opencode`, `jev.disponible=true`; 4
+  mensajes reales por `POST /api/channels/web/webhook` + cola Redis (pedido, queja, spam y
+  cotización) con `source=opencode`, sin `fallback_heuristico` ni llamadas a `:8081`.
+- **Presentación**: `docs/PRESENTACION.pptx` (5 láminas A4 horizontal, editable, notas del orador
+  y diagrama vectorial) generada con `python-pptx`; verificada con LibreOffice; enlazada en
+  `docs/PRESENTACION.md` y `ENTREGA.md`.
+- **Suite**: `python3 -m pytest -q` → **117 passed, 7 skipped** (incluye el test de enrutado).
+

@@ -49,8 +49,9 @@ historial y mostrar métricas de atención en dashboards.
 - Centralización de canales: web (WebSocket), **Gmail** (OAuth con refresh, `users.watch`
   `INBOX,SPAM`, Pub/Sub Push o Pull, respuestas en el mismo hilo), **WhatsApp** (Baileys por QR
   con puente local y Meta Cloud API) y canal genérico con payload normalizado.
-- Clasificación JEV con cuatro motores: `clef` (Clef-Flash 9B local), `opencode`, `openai` y
-  `heuristico` (respaldo determinista).
+- Clasificación JEV con cuatro motores: `opencode` (por defecto), `clef` (Clef-Flash 9B local,
+  opcional), `openai` y `heuristico` (respaldo determinista); el motor del clasificador
+  (`JEV_ENGINE`) es independiente del de los agentes (`AGENT_ENGINE`).
 - Agentes ejecutores con 10 herramientas: 6 sobre las tablas del CRM y 4 simuladas contra
   sistemas externos (ERP, transportadora, pasarela de pago, CRM externo).
 - Identidad del cliente entre canales (`app/identity.py`).

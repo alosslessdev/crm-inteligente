@@ -156,7 +156,11 @@ def classify(text: str, channel: str = "web", contact_name: str = "",
             pass
     elif settings.jev_engine != "heuristico":
         try:
-            data = complete_json(SYSTEM_PROMPT, _build_user_prompt(text, channel, contact_name, history or []))
+            data = complete_json(
+                SYSTEM_PROMPT,
+                _build_user_prompt(text, channel, contact_name, history or []),
+                engine=settings.jev_engine,
+            )
             result = _normalize_output(data)
             result["source"] = settings.jev_engine
             result["escalate"] = escalation_policy(result)

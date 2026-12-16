@@ -17,7 +17,22 @@ Umbrales: `0.62` para confianza de la intención y `0.7` para la probabilidad de
 (`noul`). El barrido sobre las 40 muestras etiquetadas sitúa el segundo en una meseta entre
 0.65 y 0.95 (precisión 0.80, recall 1.00, accuracy 0.85).
 
+## Motor de clasificación (JEV)
+
+`app/jev.py::classify` usa el motor indicado por `JEV_ENGINE`, de forma independiente de
+`AGENT_ENGINE` (que rige a los agentes):
+
+1. `clef`: preguntas tipadas mediante `app/jev_client.py` (API Jev/SystemOne).
+2. `opencode` / `openai`: `llm_provider.complete_json(..., engine=settings.jev_engine)`.
+3. `heuristico`: reglas deterministas; también es el respaldo si el motor falla, marcado con
+   `source=fallback_heuristico` y nunca presentado como JEV.
+
+Verificado por `test_jev_uses_jev_engine_even_if_agents_use_another`: con
+`JEV_ENGINE=opencode` y `AGENT_ENGINE=openai`, la llamada al proveedor recibe
+`engine="opencode"` y el resultado queda con `source="opencode"`.
+
 ## Enrutado por agente sugerido
+
 
 `orchestrator.process_inbound` usa `classification.agente_sugerido` si está en
 `{ejecutor, soporte, ventas}`; en caso contrario usa `soporte`. El agente elegido determina

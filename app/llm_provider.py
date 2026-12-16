@@ -131,17 +131,17 @@ def _openai_complete(system: str, user: str) -> str:
     return response.json()["choices"][0]["message"]["content"]
 
 
-def complete(system: str, user: str) -> str:
-    engine = settings.agent_engine
+def complete(system: str, user: str, engine: str | None = None) -> str:
+    engine = engine or settings.agent_engine
     if engine == "opencode":
         return _opencode_complete(system, user)
     if engine == "openai":
         return _openai_complete(system, user)
-    raise InferenceError(f"motor de inferencia deshabilitado para los agentes: {engine}")
+    raise InferenceError(f"motor de inferencia deshabilitado: {engine}")
 
 
-def complete_json(system: str, user: str) -> dict:
-    return extract_json(complete(system, user))
+def complete_json(system: str, user: str, engine: str | None = None) -> dict:
+    return extract_json(complete(system, user, engine=engine))
 
 
 def engine_status() -> dict:
