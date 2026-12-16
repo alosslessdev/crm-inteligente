@@ -223,7 +223,12 @@ class GenericAdapter(ChannelAdapter):
 
 class WhatsAppAdapter(ChannelAdapter):
     name = "whatsapp"
-    provider = "WhatsApp Business Cloud API"
+
+    @property
+    def provider(self) -> str:
+        if settings.whatsapp_provider == "baileys":
+            return "WhatsApp Web (Baileys)"
+        return "WhatsApp Business Cloud API"
 
     def verify(self, params: dict) -> str | None:
         if params.get("hub.mode") == "subscribe" and params.get("hub.verify_token") == settings.whatsapp_verify_token:
@@ -253,10 +258,23 @@ class WhatsAppAdapter(ChannelAdapter):
         return messages
 
     def build_request(self, contact: dict, text: str, context: dict | None = None) -> dict | None:
-        if not (settings.whatsapp_token and settings.whatsapp_phone_id):
-            return None
         recipient = str(contact.get("whatsapp") or contact.get("phone") or "")
         if not recipient:
+            return None
+        if settings.whatsapp_provider == "baileys":
+            digits = "".join(character for character in recipient if character.isdigit())
+            if not digits:
+                return None
+            headers = {"Content-Type": "application/json"}
+            if settings.whatsapp_bridge_token:
+                headers["Authorization"] = f"Bearer {settings.whatsapp_bridge_token}"
+            return {
+                "url": f"{settings.whatsapp_bridge_url}/send",
+                "method": "POST",
+                "headers": headers,
+                "json": {"to": digits, "text": text},
+            }
+        if not (settings.whatsapp_token and settings.whatsapp_phone_id):
             return None
         return {
             "url": f"{GRAPH_API}/{settings.whatsapp_phone_id}/messages",
