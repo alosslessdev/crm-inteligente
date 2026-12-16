@@ -32,6 +32,8 @@ Registro de desarrollo asistido por IA para la entrega del proyecto. Documento r
 | 2026-12-16 | Presentación editable en PPTX (5 láminas A4, diagrama nativo y notas del orador) | agente + subagente PPTX | generación con `python-pptx`, conversión LibreOffice y revisión visual de las 5 láminas |
 | 2026-12-16 | JEV en ejecución pasa a `opencode` sin Clef local: enrutado por `JEV_ENGINE` independiente de `AGENT_ENGINE` | agente + subagente de motor | `pytest` 117 passed / 7 skipped; 4 mensajes reales por cola con `source=opencode`; `/api/health`; `clef-server` detenido |
 | 2026-12-16 | Túnel Gmail reparado con Pinggy por puerto 443; supervisor reconecta y actualiza Pub/Sub | agente | correo real ppaann→timesearchinquiries clasificado con opencode (consulta_general, 0.96) y respondido en el mismo hilo; reconexión forzada verificada |
+| 2026-12-16 | Túnel principal migrado a ngrok con supervisor (health + actualización automática de Pub/Sub) | agente | correo real por ngrok clasificado (consulta_general, 0.93) y respondido en el mismo hilo; health HTTP 200 por URL pública |
+
 
 ## Verificación final (2026-12-16)
 

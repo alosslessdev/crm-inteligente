@@ -40,5 +40,7 @@ Registro de hitos del repositorio (detalle completo: `git log --oneline --decora
 | 6aec88d | JEV: `complete(..., engine=...)` respeta `JEV_ENGINE` aunque los agentes usen `AGENT_ENGINE=openai` | agente |
 | (PR #12) | Presentación editable `docs/PRESENTACION.pptx` (5 láminas A4) y documentación actualizada para el motor opencode | agente |
 | (PR #13) | Túnel de Gmail con Pinggy por 443: supervisor con reconexión, actualización automática de Pub/Sub y correo real verificado en el hilo | agente |
+| (PR #14) | Túnel principal con ngrok (`ngrok http 8000`): supervisor que valida health y actualiza solo `gmail-push-sub`; correo real verificado por ngrok | agente |
+
 
 
