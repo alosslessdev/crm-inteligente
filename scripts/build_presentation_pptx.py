@@ -1,0 +1,802 @@
+#!/usr/bin/env python3
+"""Genera docs/PRESENTACION.pptx con el mismo diseño que docs/presentacion.html.
+
+Lienzo 16:9 (1280 x 720 px CSS a 96 dpi = 13.333 x 7.5 pulgadas). Todas las
+coordenadas del diseño están en píxeles CSS y se convierten a pulgadas; los
+tamaños de fuente se convierten a puntos (px * 0.75).
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+from lxml import etree
+from PIL import ImageFont
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.enum.dml import MSO_LINE_DASH_STYLE
+from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
+from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
+from pptx.oxml.ns import qn
+from pptx.util import Inches, Pt
+
+# --------------------------------------------------------------------------- #
+# Constantes de diseño
+# --------------------------------------------------------------------------- #
+W, H = 1280, 720
+PADX, PADY = 56, 28
+CONTENT_W = W - 2 * PADX  # 1168
+
+FONT = "Segoe UI"
+MONO = "Consolas"
+FONT_FILES = {
+    (False, False): "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    (True, False): "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+    (False, True): "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+    (True, True): "/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf",
+}
+
+BG = "0D1117"
+TEXT = "E6EDF3"
+SUB = "9FADBB"
+MUTED = "8B98A8"
+ITEM = "A9B6C4"
+LIGHT = "C7D2DE"
+FAINT = "6E7B8B"
+BLUE = "5B9DFF"
+BLUE_LIGHT = "9DC1FF"
+GREEN = "3FB950"
+GREEN_LIGHT = "7BD88F"
+RED = "F85149"
+RED_LIGHT = "FF9B95"
+AMBER = "D29922"
+AMBER_LIGHT = "E8C76A"
+PANEL = "121821"
+PANEL_BORDER = "212A36"
+CARD = "131A23"
+STRIP_BG = "101A26"
+STRIP_BORDER = "1F3B5C"
+CHIP_BORDER = "2A3441"
+LANE = "10161F"
+LANE_HEAD = "8B98A8"
+BOX = "1C2330"
+BOX_LINE = "2F3A49"
+BOX_HI = "1D2B44"
+BOX_HI_LINE = "3D5F8F"
+BOX_AMBER = "2A2314"
+BOX_AMBER_LINE = "6B5420"
+EDGE_LABEL = "7F8DA0"
+
+TOKEN_RE = re.compile(r"(\*\*.+?\*\*|`[^`]+`)")
+
+
+def C(value: str) -> RGBColor:
+    return RGBColor.from_string(value.lstrip("#").upper())
+
+
+def E(px: float):
+    return Inches(px / 96.0)
+
+
+def PT(px: float):
+    return Pt(round(px * 0.75, 2))
+
+
+def LS(css_line_height: float) -> float:
+    """CSS line-height (múltiplo) -> múltiplo de PowerPoint (single ~ 1.2 em)."""
+    return round(css_line_height / 1.2, 3)
+
+
+# --------------------------------------------------------------------------- #
+# Medición de texto (DejaVu Sans = fuente del HTML original, la más ancha)
+# --------------------------------------------------------------------------- #
+_FONT_CACHE: dict[tuple[int, bool, bool], ImageFont.FreeTypeFont] = {}
+
+
+def _pil_font(size_px: float, bold: bool = False, mono: bool = False):
+    key = (int(round(size_px * 4)), bold, mono)
+    if key not in _FONT_CACHE:
+        _FONT_CACHE[key] = ImageFont.truetype(FONT_FILES[(bold, mono)], key[0])
+    return _FONT_CACHE[key]
+
+
+def text_width(text: str, size_px: float, bold: bool = False, mono: bool = False) -> float:
+    return _pil_font(size_px, bold, mono).getlength(text) / 4.0
+
+
+def wrap_count(text: str, size_px: float, width_px: float, bold: bool = False) -> int:
+    words = text.split()
+    if not words:
+        return 1
+    lines = 1
+    current = ""
+    for word in words:
+        candidate = f"{current} {word}".strip()
+        if text_width(candidate, size_px, bold) <= width_px or not current:
+            current = candidate
+        else:
+            lines += 1
+            current = word
+    return lines
+
+
+# --------------------------------------------------------------------------- #
+# Primitivas de dibujo
+# --------------------------------------------------------------------------- #
+def new_slide(prs: Presentation):
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    bg = slide.background.fill
+    bg.solid()
+    bg.fore_color.rgb = C(BG)
+    return slide
+
+
+def rect(slide, x, y, w, h, fill=None, line=None, lw=1.0, radius=None, shape=None):
+    if shape is None:
+        shape = MSO_SHAPE.ROUNDED_RECTANGLE if radius is not None else MSO_SHAPE.RECTANGLE
+    shp = slide.shapes.add_shape(shape, E(x), E(y), E(w), E(h))
+    if radius is not None and shape == MSO_SHAPE.ROUNDED_RECTANGLE:
+        shp.adjustments[0] = max(0.0, min(0.5, radius / max(1e-6, min(w, h))))
+    if fill is None:
+        shp.fill.background()
+    else:
+        shp.fill.solid()
+        shp.fill.fore_color.rgb = C(fill)
+    if line is None:
+        shp.line.fill.background()
+    else:
+        shp.line.color.rgb = C(line)
+        shp.line.width = PT(lw)
+    shp.shadow.inherit = False
+    return shp
+
+
+def text_frame(slide, x, y, w, h, anchor="top", wrap=True):
+    box = slide.shapes.add_textbox(E(x), E(y), E(w), E(h))
+    tf = box.text_frame
+    tf.word_wrap = wrap
+    tf.margin_left = 0
+    tf.margin_right = 0
+    tf.margin_top = 0
+    tf.margin_bottom = 0
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE if anchor == "middle" else MSO_ANCHOR.TOP
+    return tf
+
+
+def para(tf, first=False, align=PP_ALIGN.LEFT, line_spacing=None,
+         space_before=0, space_after=0):
+    p = tf.paragraphs[0] if first else tf.add_paragraph()
+    p.alignment = align
+    if line_spacing is not None:
+        p.line_spacing = line_spacing
+    p.space_before = PT(space_before)
+    p.space_after = PT(space_after)
+    return p
+
+
+def add_run(p, text, size_px, color, bold=False, font=FONT, spacing=None,
+            italic=False):
+    run = p.add_run()
+    run.text = text
+    f = run.font
+    f.size = PT(size_px)
+    f.bold = bold
+    f.italic = italic
+    f.name = font
+    f.color.rgb = C(color)
+    if spacing is not None:
+        run._r.get_or_add_rPr().set("spc", str(int(round(spacing * 75))))
+    return run
+
+
+def add_rich(p, text, size_px, color, bold=False, code_color=BLUE_LIGHT,
+             spacing=None, font=FONT, code_font=MONO):
+    for token in TOKEN_RE.split(text):
+        if not token:
+            continue
+        if token.startswith("**") and token.endswith("**"):
+            add_run(p, token[2:-2], size_px, color, True, font, spacing)
+        elif token.startswith("`") and token.endswith("`"):
+            add_run(p, token[1:-1], size_px * 0.96, code_color, bold, code_font, spacing)
+        else:
+            add_run(p, token, size_px, color, bold, font, spacing)
+
+
+def connector(slide, x1, y1, x2, y2, color, lw=1.0, dashed=False):
+    conn = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, E(x1), E(y1), E(x2), E(y2))
+    conn.line.color.rgb = C(color)
+    conn.line.width = PT(lw)
+    if dashed:
+        conn.line.dash_style = MSO_LINE_DASH_STYLE.DASH
+    return conn
+
+
+def set_arrow(conn, head=False, tail=False):
+    ln = conn.line._get_or_add_ln()
+    for tag in ("a:headEnd", "a:tailEnd"):
+        for el in ln.findall(qn(tag)):
+            ln.remove(el)
+    if head:
+        el = etree.SubElement(ln, qn("a:headEnd"))
+        el.set("type", "triangle")
+        el.set("w", "med")
+        el.set("len", "med")
+    if tail:
+        el = etree.SubElement(ln, qn("a:tailEnd"))
+        el.set("type", "triangle")
+        el.set("w", "med")
+        el.set("len", "med")
+
+
+def arrow_path(slide, points, color, dashed=False, both=False, lw=1.6):
+    segments = list(zip(points, points[1:]))
+    for idx, ((x1, y1), (x2, y2)) in enumerate(segments):
+        conn = connector(slide, x1, y1, x2, y2, color, lw=lw, dashed=dashed)
+        head = both and idx == 0
+        tail = idx == len(segments) - 1
+        if head or tail:
+            set_arrow(conn, head=head, tail=tail)
+
+
+# --------------------------------------------------------------------------- #
+# Cabecera / pie comunes
+# --------------------------------------------------------------------------- #
+def header(slide, kicker, title_lines, content_top=112, title_size=30):
+    tf = text_frame(slide, PADX, PADY - 1, CONTENT_W, 16)
+    p = para(tf, first=True)
+    add_rich(p, kicker.upper(), 12, BLUE, bold=True, spacing=2.4)
+    title_height = content_top - 50 - 14  # margen inferior de 14 px
+    tf2 = text_frame(slide, PADX, 50, CONTENT_W, max(34, title_height))
+    for idx, line in enumerate(title_lines):
+        p = para(tf2, first=(idx == 0), line_spacing=None, space_after=0)
+        add_rich(p, line, title_size, TEXT, bold=True)
+
+
+def footer(slide, left_text, page_text):
+    line_y = 666
+    connector(slide, PADX, line_y, PADX + CONTENT_W, line_y, "21262D", lw=1)
+    tf = text_frame(slide, PADX, 675, 900, 14)
+    p = para(tf, first=True)
+    add_rich(p, left_text, 11, FAINT)
+    tf2 = text_frame(slide, PADX + CONTENT_W - 200, 675, 200, 14)
+    p = para(tf2, first=True, align=PP_ALIGN.RIGHT)
+    add_rich(p, page_text, 11, FAINT)
+
+
+# --------------------------------------------------------------------------- #
+# Lámina 1 · Portada
+# --------------------------------------------------------------------------- #
+def slide_cover(prs):
+    slide = new_slide(prs)
+    kicker = "PROYECTO FINAL · TÓPICOS DE INTELIGENCIA ARTIFICIAL"
+    title = "CRM Inteligente"
+    subtitle = ("Atención al cliente centralizada, automatizada y medible con clasificación por IA, "
+                "agentes que ejecutan acciones y colaboración humano–máquina.")
+    chips = [
+        ("JEV", " Clef-Flash 9B local"),
+        ("Agentes", " 10 herramientas"),
+        ("FastAPI", " + WebSockets"),
+        ("PostgreSQL", " + pgvector"),
+        ("Redis", " cola + pub/sub"),
+        ("Ollama", " embeddings y agentes"),
+    ]
+    repo = "github.com/alosslessdev/crm-inteligente · Documentación en docs/"
+
+    # Medidas verticales (px CSS)
+    h_kicker = 12 * 1.2
+    h_title = 72 * 1.08
+    sub_lines = wrap_count(subtitle, 22, 960)
+    h_sub = sub_lines * 22 * 1.4
+    # chips: medir y repartir en filas
+    chip_specs = []
+    for bold_part, rest in chips:
+        width = text_width(bold_part, 12.5, bold=True) + text_width(rest, 12.5) + 29
+        chip_specs.append((bold_part, rest, round(width)))
+    rows = []
+    row, used = [], 0
+    for spec in chip_specs:
+        w = spec[2]
+        if row and used + 10 + w > CONTENT_W:
+            rows.append(row)
+            row, used = [], 0
+        row.append(spec)
+        used += (10 if len(row) > 1 else 0) + w
+    if row:
+        rows.append(row)
+    chip_h = 31
+    chips_h = len(rows) * chip_h + (len(rows) - 1) * 10
+    h_repo = 13 * 1.2
+    total = h_kicker + 8 + h_title + 14 + h_sub + 30 + chips_h + 26 + h_repo
+    y = PADY + (H - 2 * PADY - total) / 2
+
+    tf = text_frame(slide, PADX, y, CONTENT_W, 16)
+    add_rich(para(tf, first=True), kicker, 12, BLUE, bold=True, spacing=2.4)
+    y += h_kicker + 8
+    tf = text_frame(slide, PADX, y, CONTENT_W, h_title + 10)
+    add_rich(para(tf, first=True, line_spacing=LS(1.08)), title, 72, TEXT, bold=True)
+    y += h_title + 14
+    tf = text_frame(slide, PADX, y, 960, h_sub + 4)
+    add_rich(para(tf, first=True, line_spacing=LS(1.4)), subtitle, 22, LIGHT)
+    y += h_sub + 30
+    for r_idx, row in enumerate(rows):
+        cx = PADX
+        cy = y + r_idx * (chip_h + 10)
+        for bold_part, rest, width in row:
+            pill = rect(slide, cx, cy, width, chip_h, fill=CARD, line=CHIP_BORDER,
+                        lw=1, radius=chip_h / 2, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
+            tf = text_frame(slide, cx + 14, cy, width - 28, chip_h, anchor="middle", wrap=False)
+            p = para(tf, first=True)
+            add_run(p, bold_part, 12.5, TEXT, bold=True)
+            add_run(p, rest, 12.5, LIGHT)
+            cx += width + 10
+    y += chips_h + 26
+    tf = text_frame(slide, PADX, y, CONTENT_W, 16)
+    add_rich(para(tf, first=True), repo, 13, MUTED)
+    slide.notes_slide.notes_text_frame.text = (
+        "Proyecto final de Tópicos de IA: CRM Inteligente. Resume la propuesta en una frase: "
+        "atención centralizada, automatizada y medible con JEV local, agentes y colaboración humano–máquina."
+    )
+    return slide
+
+
+# --------------------------------------------------------------------------- #
+# Lámina 2 · Problema y outcome
+# --------------------------------------------------------------------------- #
+def slide_problem(prs):
+    slide = new_slide(prs)
+    header(slide, "01 · Problema y resultado esperado",
+           ["De canales dispersos a una atención medible"], content_top=112)
+
+    content_top = 112
+    footer_top = 666
+    strip_h = 38
+    strip_y = footer_top - strip_h
+    cols_bottom = strip_y - 14
+    cols_h = cols_bottom - content_top
+    gap = 22
+    panel_w = (CONTENT_W - gap) / 2
+
+    panels = [
+        (PADX, "PROBLEMA", RED, RED_LIGHT, [
+            ("Canales fragmentados",
+             "WhatsApp, correo, redes y web por separado: sin historial centralizado ni seguimiento consistente."),
+            ("Procesos manuales",
+             "Tareas repetitivas consumen al equipo, aumentan los tiempos de respuesta y limitan el volumen atendido."),
+            ("Datos sin aprovechar",
+             "La información de clientes se recopila pero no se transforma en tendencias ni decisiones comerciales."),
+        ]),
+        (PADX + panel_w + gap, "OUTCOME", GREEN, GREEN_LIGHT, [
+            ("Centralización multi-canal",
+             "Un historial por cliente en contactos + conversaciones, con integración de WhatsApp, Gmail y web."),
+            ("Automatización con agentes",
+             "JEV clasifica cada mensaje y los agentes ejecutan acciones sobre pedidos, datos, solicitudes y conocimiento."),
+            ("Colaboración IA–humano",
+             "Cuando el caso lo exige, se deriva a la bandeja humana y la respuesta vuelve al cliente en tiempo real."),
+            ("Análisis para decidir",
+             "Dashboards con 8 KPIs: tiempos de respuesta, % resuelto por IA, escalado, CSAT y latencia de JEV."),
+        ]),
+    ]
+    for px_x, title, accent, title_color, items in panels:
+        rect(slide, px_x, content_top, panel_w, cols_h, fill=PANEL, line=PANEL_BORDER,
+             lw=1, radius=14)
+        rect(slide, px_x + 0.5, content_top + 14, 3, cols_h - 28, fill=accent)
+        tf = text_frame(slide, px_x + 22, content_top + 20, panel_w - 44, cols_h - 40)
+        p = para(tf, first=True, space_after=14)
+        add_rich(p, title, 17, title_color, bold=True, spacing=1.0)
+        for idx, (h3, body) in enumerate(items):
+            p = para(tf, space_after=3)
+            add_rich(p, h3, 15, TEXT, bold=True)
+            p = para(tf, space_after=(16 if idx < len(items) - 1 else 0), line_spacing=LS(1.45))
+            add_rich(p, body, 13, ITEM)
+
+    strip = rect(slide, PADX, strip_y, CONTENT_W, strip_h, fill=STRIP_BG,
+                 line=STRIP_BORDER, lw=1, radius=12)
+    tf = text_frame(slide, PADX + 18, strip_y, CONTENT_W - 36, strip_h, anchor="middle", wrap=False)
+    p = para(tf, first=True)
+    stats = [
+        ("1–2 s", " respuesta en el chat"),
+        ("40 casos", " etiquetados para evaluar JEV"),
+        ("116", " pruebas pasando (7 opt-in)"),
+        ("4", " procesos locales supervisados"),
+    ]
+    for idx, (value, desc) in enumerate(stats):
+        add_run(p, value, 12.5, BLUE, bold=True)
+        add_run(p, desc, 12.5, LIGHT)
+        if idx < len(stats) - 1:
+            add_run(p, "\u2003\u2003", 12.5, LIGHT)
+    footer(slide, "CRM Inteligente", "2 / 5")
+    slide.notes_slide.notes_text_frame.text = (
+        "Problema: canales fragmentados, trabajo manual y datos sin aprovechar. "
+        "Outcome: centralización, automatización con agentes, colaboración IA–humano y análisis medible."
+    )
+    return slide
+
+
+# --------------------------------------------------------------------------- #
+# Lámina 3 · Arquitectura
+# --------------------------------------------------------------------------- #
+class SvgMap:
+    def __init__(self, x0, y0, svg_w=1040.0, render_w=CONTENT_W, scale=None):
+        self.x0 = x0
+        self.y0 = y0
+        self.s = scale if scale is not None else render_w / svg_w
+
+    def x(self, v):
+        return self.x0 + v * self.s
+
+    def y(self, v):
+        return self.y0 + v * self.s
+
+    def w(self, v):
+        return v * self.s
+
+    def h(self, v):
+        return v * self.s
+
+
+def svg_label(slide, text, x_svg, baseline_svg, sm: SvgMap, size_svg=10.0,
+              color=EDGE_LABEL, bold=False, anchor="start", spacing=None):
+    size = size_svg * sm.s
+    x_css = sm.x(x_svg)
+    baseline = sm.y(baseline_svg)
+    width = 420
+    if anchor == "middle":
+        left = x_css - width / 2
+        align = PP_ALIGN.CENTER
+    elif anchor == "end":
+        left = x_css - width
+        align = PP_ALIGN.RIGHT
+    else:
+        left = x_css
+        align = PP_ALIGN.LEFT
+    tf = text_frame(slide, left, baseline - size * 0.95, width, size * 1.6, wrap=False)
+    p = para(tf, first=True, align=align)
+    add_run(p, text, size, color, bold=bold, spacing=spacing)
+
+
+def svg_box(slide, sm: SvgMap, x, y, w, h, lines, kind="box"):
+    palette = {
+        "box": (BOX, BOX_LINE),
+        "hi": (BOX_HI, BOX_HI_LINE),
+        "amber": (BOX_AMBER, BOX_AMBER_LINE),
+    }
+    fill, stroke = palette[kind]
+    rect(slide, sm.x(x), sm.y(y), sm.w(w), sm.h(h), fill=fill, line=stroke,
+         lw=1.0, radius=sm.w(8))
+    tf = text_frame(slide, sm.x(x) + 2, sm.y(y), sm.w(w) - 4, sm.h(h), anchor="middle", wrap=False)
+    tf.auto_size = MSO_AUTO_SIZE.NONE
+    for idx, (text, size_svg, color, bold) in enumerate(lines):
+        size = size_svg * sm.s
+        p = para(tf, first=(idx == 0), align=PP_ALIGN.CENTER, line_spacing=0.95, space_after=0)
+        add_run(p, text, size, color, bold=bold)
+
+
+def slide_architecture(prs):
+    slide = new_slide(prs)
+    header(slide, "02 · Arquitectura",
+           ["Cuatro capas: presentación, comunicación, IA y datos"], content_top=112)
+    diagram_scale = 1.05
+    diagram_x = PADX + (CONTENT_W - 1040 * diagram_scale) / 2
+    sm = SvgMap(diagram_x, 146, scale=diagram_scale)
+
+    # Lanes
+    for x, y, w, h in [(8, 6, 232, 440), (254, 6, 232, 440),
+                       (500, 6, 300, 440), (814, 6, 218, 440)]:
+        rect(slide, sm.x(x), sm.y(y), sm.w(w), sm.h(h), fill=LANE, line=PANEL_BORDER,
+             lw=1, radius=sm.w(12))
+    for text, x in [("PRESENTACIÓN", 20), ("COMUNICACIÓN", 266),
+                    ("INTELIGENCIA ARTIFICIAL", 512), ("DATOS", 826)]:
+        svg_label(slide, text, x, 27, sm, size_svg=11, color=LANE_HEAD, bold=True, spacing=1.6)
+
+    # Cajas
+    svg_box(slide, sm, 48, 46, 152, 40, [("Aplicación CRM", 12.5, TEXT, True)], "hi")
+    for text, x in [("Dashboards", 16), ("Gestión de", 90), ("Ventana", 164)]:
+        pass
+    svg_box(slide, sm, 16, 128, 66, 48,
+            [("Dashboards", 10.5, TEXT, True), ("y gráficos", 10.5, TEXT, True)])
+    svg_box(slide, sm, 90, 128, 66, 48,
+            [("Gestión de", 10.5, TEXT, True), ("contactos", 10.5, TEXT, True)])
+    svg_box(slide, sm, 164, 128, 66, 48,
+            [("Ventana", 10.5, TEXT, True), ("de chat", 10.5, TEXT, True)])
+
+    svg_box(slide, sm, 272, 46, 196, 40,
+            [("API Gateway / Backend", 12.5, TEXT, True), ("FastAPI :8000", 10.5, SUB, False)], "hi")
+    svg_box(slide, sm, 272, 140, 92, 40,
+            [("WebSockets", 11, TEXT, True), ("/ws", 10.5, SUB, False)])
+    svg_box(slide, sm, 378, 140, 90, 40,
+            [("Integración", 10.5, TEXT, True), ("WhatsApp · Gmail", 10.5, SUB, False)])
+
+    svg_box(slide, sm, 520, 44, 260, 46,
+            [("Clasificador JEV", 12.5, TEXT, True),
+             ("Clef-Flash 9B · Jev/SystemOne local :8081", 10.5, SUB, False)], "hi")
+    svg_box(slide, sm, 556, 110, 188, 36, [("Agente orquestador", 12.5, TEXT, True)])
+    svg_box(slide, sm, 512, 168, 84, 40,
+            [("Ejecutor", 10.5, TEXT, True), ("pedidos · datos", 9, SUB, False)])
+    svg_box(slide, sm, 606, 168, 80, 40,
+            [("Soporte", 10.5, TEXT, True), ("RAG · FAQs", 9, SUB, False)])
+    svg_box(slide, sm, 696, 168, 92, 40,
+            [("Ventas", 10.5, TEXT, True), ("oportunidades", 9, SUB, False)])
+    svg_box(slide, sm, 512, 234, 140, 44,
+            [("Base de conocimiento", 11, TEXT, True), ("RAG · pgvector", 10.5, SUB, False)])
+    svg_box(slide, sm, 664, 234, 124, 44,
+            [("Intervención", 11, TEXT, True), ("humana", 11, TEXT, True)], "amber")
+
+    svg_box(slide, sm, 830, 108, 186, 44,
+            [("Redis 7", 12.5, TEXT, True), ("cola crm:jobs · pub/sub", 10.5, SUB, False)], "hi")
+    svg_box(slide, sm, 830, 170, 186, 52,
+            [("PostgreSQL 17", 12.5, TEXT, True), ("CRM + pgvector", 10.5, SUB, False)], "hi")
+    svg_box(slide, sm, 830, 240, 186, 44,
+            [("Vector Store", 12.5, TEXT, True), ("knowledge_docs.embedding", 10.5, SUB, False)])
+
+    # Flechas de flujo (azul)
+    blue_edges = [
+        ([(200, 66), (272, 66)], False, False),
+        ([(49, 128), (49, 104), (330, 104), (330, 86)], False, False),
+        ([(197, 152), (272, 160)], False, False),
+        ([(300, 86), (300, 140)], True, False),
+        ([(440, 86), (440, 140)], False, False),
+        ([(468, 160), (494, 160), (494, 67), (520, 67)], False, False),
+        ([(650, 90), (650, 110)], False, False),
+        ([(650, 146), (650, 158)], False, False),
+        ([(554, 158), (554, 168)], False, False),
+        ([(646, 158), (646, 168)], False, False),
+        ([(742, 158), (742, 168)], False, False),
+        ([(556, 128), (504, 128), (504, 256), (512, 256)], False, False),
+        ([(744, 128), (796, 128), (796, 256), (788, 256)], False, False),
+        ([(744, 118), (800, 118), (800, 130), (830, 130)], False, False),
+        ([(788, 188), (830, 192)], False, False),
+        ([(600, 278), (600, 302), (806, 302), (806, 262), (830, 262)], False, False),
+    ]
+    for points, both, _ in blue_edges:
+        pts = [(sm.x(x), sm.y(y)) for x, y in points]
+        arrow_path(slide, pts, BLUE, lw=1.6, both=both)
+    # Bus horizontal orquestador -> agentes
+    connector(slide, sm.x(554), sm.y(158), sm.x(742), sm.y(158), BLUE, lw=1.6)
+
+    # Corrección 2: vuelta al cliente (ámbar, discontinua)
+    for points in (
+        [(700, 278), (700, 408), (316, 408), (316, 180)],
+        [(760, 278), (760, 430), (424, 430), (424, 180)],
+    ):
+        pts = [(sm.x(x), sm.y(y)) for x, y in points]
+        arrow_path(slide, pts, AMBER, dashed=True, lw=1.6)
+
+    # Etiquetas de aristas
+    for text, x, y, color in [
+        ("métricas vía API", 150, 100, EDGE_LABEL),
+        ("webhook", 446, 112, EDGE_LABEL),
+        ("mensajes", 474, 152, EDGE_LABEL),
+        ("encola", 762, 112, EDGE_LABEL),
+        ("embeddings", 706, 316, EDGE_LABEL),
+        ("respuesta por WebSocket", 430, 398, AMBER),
+        ("y por su canal (WhatsApp / Gmail)", 520, 420, AMBER),
+    ]:
+        svg_label(slide, text, x, y, sm, size_svg=10, color=color)
+
+    # Leyenda
+    tf = text_frame(slide, PADX, 636, CONTENT_W, 15, wrap=False)
+    p = para(tf, first=True)
+    legend = [
+        (BLUE, "Flujo", " mensaje → JEV → agente → persistencia"),
+        (AMBER, "Corrección", " la intervención humana vuelve al cliente"),
+        (MUTED, "Corrección", " dashboards por API, no por lectura directa a la BD"),
+    ]
+    for idx, (dot_color, bold_part, rest) in enumerate(legend):
+        add_run(p, "●", 9, dot_color, bold=True)
+        add_run(p, "  ", 11, MUTED)
+        add_run(p, bold_part, 11, TEXT, bold=True)
+        add_run(p, rest, 11, MUTED)
+        if idx < len(legend) - 1:
+            add_run(p, "\u2003\u2003", 11, MUTED)
+    footer(slide, "docs/ARQUITECTURA.mmd · diagrama Mermaid completo", "3 / 5")
+    slide.notes_slide.notes_text_frame.text = (
+        "Arquitectura en cuatro capas. Destacar las tres correcciones: métricas vía API, la intervención "
+        "humana vuelve al cliente y Redis/pgvector explícitos; además auth/roles, worker y canales reales."
+    )
+    return slide
+
+
+# --------------------------------------------------------------------------- #
+# Lámina 4 · JEV y agentes
+# --------------------------------------------------------------------------- #
+def slide_jev(prs):
+    slide = new_slide(prs)
+    header(slide, "03 · JEV y agentes",
+           ["Clasificar con decisiones, ejecutar con herramientas, escalar",
+            "con criterio"], content_top=136)
+
+    content_top = 136
+    gap = 22
+    col_w = (CONTENT_W - gap) / 2
+    left_x = PADX
+    right_x = PADX + col_w + gap
+
+    steps = [
+        ("Entra un mensaje",
+         "Web, WhatsApp o Gmail → adaptador del canal, deduplicación por `external_id` y cola Redis."),
+        ("JEV clasifica (modelo de decisiones)",
+         "Preguntas tipadas `choice` / `score` / `noul` a Clef-Flash 9B local: intención, categoría, "
+         "prioridad, tipo de solicitud, confianza, agente sugerido y probabilidad de escalado."),
+        ("El orquestador decide",
+         "Agente sugerido (ejecutor · soporte · ventas) o derivación a humano por confianza, intención "
+         "sensible o probabilidad `noul ≥ 0.7`; lo que no es consulta ni reclamo (`no_consulta`) no se responde."),
+        ("El agente actúa y responde",
+         "Consolida la identidad del cliente entre web, WhatsApp y correo; elige y ejecuta la "
+         "herramienta, audita el paso y entrega la respuesta por WebSocket o por el canal."),
+    ]
+    inner_text_w = col_w - 24 - 34  # padding 12+12, número 22 + gap 12
+
+    cur_y = content_top
+    for idx, (h3, body) in enumerate(steps):
+        nlines = wrap_count(body, 11.5, inner_text_w - 6)
+        card_h = 20 + 16.2 + 2 + nlines * (11.5 * 1.4) + 4
+        rect(slide, left_x, cur_y, col_w, card_h, fill=CARD, line=PANEL_BORDER, lw=1, radius=10)
+        rect(slide, left_x + 12, cur_y + 10, 22, 22, fill="1D2D44", radius=11,
+             shape=MSO_SHAPE.OVAL)
+        tf_num = text_frame(slide, left_x + 12, cur_y + 10, 22, 22, anchor="middle")
+        add_rich(para(tf_num, first=True, align=PP_ALIGN.CENTER), str(idx + 1), 12, BLUE, bold=True)
+        tf = text_frame(slide, left_x + 46, cur_y + 9, inner_text_w, card_h - 16)
+        add_rich(para(tf, first=True, space_after=2), h3, 13.5, TEXT, bold=True)
+        add_rich(para(tf, line_spacing=LS(1.4)), body, 11.5, SUB)
+        cur_y += card_h + 10
+    steps_bottom = cur_y - 10
+    tools_y = steps_bottom + 10
+
+    tools = [
+        ("consultar_pedido", ""), ("actualizar_contacto", ""),
+        ("crear_solicitud", ""), ("consultar_solicitud", ""),
+        ("consultar_base_conocimiento", ""), ("registrar_oportunidad", ""),
+        ("consultar_erp", " · simulada"), ("consultar_envio", " · simulada"),
+        ("generar_pago", " · simulada"), ("sincronizar_crm_externo", " · simulada"),
+    ]
+    tool_w = (col_w - 7) / 2
+    tool_h = 27
+    for i, (tool, suffix) in enumerate(tools):
+        row, col = divmod(i, 2)
+        tx = left_x + col * (tool_w + 7)
+        ty = tools_y + row * (tool_h + 7)
+        rect(slide, tx, ty, tool_w, tool_h, fill=CARD, line=PANEL_BORDER, lw=1, radius=7)
+        tf = text_frame(slide, tx + 8, ty, tool_w - 16, tool_h, anchor="middle", wrap=False)
+        p = para(tf, first=True)
+        add_run(p, tool, 10.5, BLUE_LIGHT, bold=False, font=MONO)
+        if suffix:
+            add_run(p, suffix, 11, LIGHT)
+    tools_bottom = tools_y + 5 * tool_h + 4 * 7
+    left_bottom = tools_bottom
+
+    # Panel derecho
+    panel_y = content_top
+    panel_h = max(left_bottom - content_top, 500)
+    rect(slide, right_x, panel_y, col_w, panel_h, fill=PANEL, line=PANEL_BORDER, lw=1, radius=14)
+
+    tf_title = text_frame(slide, right_x + 22, panel_y + 20, col_w - 44, 24)
+    add_rich(para(tf_title, first=True),
+             "EVALUACIÓN DE JEV · 40 CASOS ETIQUETADOS", 17, BLUE_LIGHT, bold=True, spacing=1.0)
+    kpi_top = panel_y + 20 + 20.4 + 14
+    kpis = [
+        ("0.85", "Accuracy", GREEN),
+        ("0.902", "Macro F1", GREEN),
+        ("1.00", "Recall de escalado", GREEN),
+        ("0.78 s", "Por decisión en GPU", BLUE),
+    ]
+    kpi_w = (col_w - 44 - 12) / 2
+    kpi_h = 62
+    for idx, (value, label, color) in enumerate(kpis):
+        row, col = divmod(idx, 2)
+        kx = right_x + 22 + col * (kpi_w + 12)
+        ky = kpi_top + row * (kpi_h + 12)
+        rect(slide, kx, ky, kpi_w, kpi_h, fill=PANEL, line=PANEL_BORDER, lw=1, radius=10)
+        tfoot = text_frame(slide, kx + 12, ky + 9, kpi_w - 24, 18)
+        add_rich(para(tfoot, first=True), value, 24, color, bold=True)
+        tlab = text_frame(slide, kx + 12, ky + 37, kpi_w - 24, 16)
+        add_rich(para(tlab, first=True), label.upper(), 10.5, MUTED, spacing=0.6)
+
+    items_top = kpi_top + 2 * kpi_h + 12 + 18
+    tf_items = text_frame(slide, right_x + 22, items_top, col_w - 44, panel_y + panel_h - items_top - 18)
+    right_items = [
+        ("Calibración medida",
+         "El barrido del umbral `noul` muestra una meseta entre 0.65 y 0.95 (precisión 0.80, recall 1.0): "
+         "con 0.7 no se pierde ningún caso que requiera humano. En CPU la misma decisión tarda 34–43 s; "
+         "con la GPU (14 capas) baja a menos de 1 s."),
+        ("Invariantes de seguridad",
+         "Un pedido solo se consulta si pertenece al contacto de la conversación; la actualización de "
+         "contacto acepta solo campos permitidos y valida el correo; toda decisión y herramienta queda en `action_logs`."),
+        ("RAG con pgvector",
+         "Embeddings reales con `nomic-embed-text` (768 dimensiones) y búsqueda coseno en PostgreSQL; "
+         "el arranque alinea la columna con el modelo y recalcula si cambia."),
+    ]
+    for idx, (h3, body) in enumerate(right_items):
+        add_rich(para(tf_items, first=(idx == 0), space_after=3), h3, 15, TEXT, bold=True)
+        add_rich(para(tf_items, space_after=(16 if idx < len(right_items) - 1 else 0),
+                       line_spacing=LS(1.45)), body, 13, ITEM)
+
+    footer(slide, "docs/EVALUACION_JEV.md · reports/jev_evaluation_clef.json", "4 / 5")
+    slide.notes_slide.notes_text_frame.text = (
+        "Flujo: entra el mensaje, JEV clasifica con preguntas tipadas, el orquestador decide y el agente "
+        "actúa. Evaluación sobre 40 casos: accuracy 0.85, macro F1 0.902 y recall de escalado 1.00."
+    )
+    return slide
+
+
+# --------------------------------------------------------------------------- #
+# Lámina 5 · Demo y estado
+# --------------------------------------------------------------------------- #
+def slide_status(prs):
+    slide = new_slide(prs)
+    header(slide, "04 · Demo, verificación y estado",
+           ["Qué está funcionando y qué falta"], content_top=112)
+
+    content_top = 112
+    gap = 22
+    panel_w = (CONTENT_W - gap) / 2
+    panel_h = 516
+    panels = [
+        (PADX, "VERIFICADO EN EJECUCIÓN", GREEN, GREEN_LIGHT, "✓", [
+            "**Chat completo en 1–2 s**: mensaje → cola Redis → worker → JEV (Clef local) → agente → WebSocket.",
+            "**Canales reales**: Gmail (OAuth + watch INBOX,SPAM + Pub/Sub, responde en el mismo hilo) y "
+            "WhatsApp con Baileys (dos sesiones, E2E usuario 63140303 → CRM 63140302 → respuesta).",
+            "**Colaboración IA–humano**: identidad única entre web/WhatsApp/correo; handoff con prioridad y SLA, "
+            "cola priorizada, avisos en la campanita y por /ws/staff, CSAT.",
+            "**Agentes**: 10 herramientas (6 sobre el CRM + 4 externas simuladas: ERP, envíos, pagos y CRM "
+            "externo); dashboard con 8 KPIs y 5 gráficos.",
+            "**Persistencia real**: PostgreSQL 17 + pgvector con `vector(768)`, Redis con cola y pub/sub, "
+            "Clef-Flash 9B local con GPU.",
+            "**Pruebas**: 116 pasando (7 opt-in de infraestructura/E2E) — identidad, SLA, Gmail, Baileys, "
+            "infraestructura real y E2E de WhatsApp; CI en Python 3.11/3.12.",
+        ]),
+        (PADX + panel_w + gap, "PENDIENTE Y PRÓXIMOS PASOS", AMBER, AMBER_LIGHT, "→", [
+            "**Endurecimiento de canales**: firma `X-Hub-Signature-256` de Meta, validación OIDC de Pub/Sub y "
+            "dominio HTTPS propio (el túnel temporal es solo demo). El token OAuth y el watch de Gmail ya se "
+            "renuevan automáticamente.",
+            "**Producción**: rate limiting y paginación, migraciones con Alembic, multi-tenant y retención de datos.",
+            "**Integraciones reales**: sustituir ERP, envíos, pagos y CRM externo simulados por APIs reales "
+            "detrás de las mismas herramientas.",
+            "**Evaluación**: ampliar el conjunto etiquetado (hoy 40 casos) para comparar con más potencia Clef "
+            "frente al respaldo heurístico.",
+        ]),
+    ]
+    for px_x, title, accent, title_color, marker, items in panels:
+        rect(slide, px_x, content_top, panel_w, panel_h, fill=PANEL, line=PANEL_BORDER,
+             lw=1, radius=14)
+        rect(slide, px_x + 0.5, content_top + 14, 3, panel_h - 28, fill=accent)
+        tf = text_frame(slide, px_x + 22, content_top + 20, panel_w - 44, panel_h - 40)
+        p = para(tf, first=True, space_after=14)
+        add_rich(p, title, 17, title_color, bold=True, spacing=1.0)
+        for idx, text in enumerate(items):
+            p = para(tf, space_after=(11 if idx < len(items) - 1 else 0), line_spacing=LS(1.4))
+            add_run(p, marker, 12.5, accent, bold=True)
+            add_run(p, "  ", 12.5, LIGHT)
+            add_rich(p, text, 12.5, LIGHT)
+
+    end_text = ("Repositorio: github.com/alosslessdev/crm-inteligente · rama main · PRs #7, #9, #10 y #11 "
+                "integrados · Documentación: README, docs/ARQUITECTURA, docs/SPECS")
+    tf_end = text_frame(slide, PADX, 642, CONTENT_W, 15)
+    add_rich(para(tf_end, first=True, align=PP_ALIGN.CENTER), end_text, 12, MUTED)
+    footer(slide, "Gracias", "5 / 5")
+    slide.notes_slide.notes_text_frame.text = (
+        "Cierre: demo verificada en canales reales, colaboración IA–humano con SLA, persistencia real y "
+        "pruebas en CI. Próximos pasos: endurecimiento de canales, producción e integraciones reales."
+    )
+    return slide
+
+
+# --------------------------------------------------------------------------- #
+def main(out_path: Path):
+    prs = Presentation()
+    prs.slide_width = E(W)
+    prs.slide_height = E(H)
+    slide_cover(prs)
+    slide_problem(prs)
+    slide_architecture(prs)
+    slide_jev(prs)
+    slide_status(prs)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    prs.save(out_path)
+    print(f"Escrito {out_path} ({out_path.stat().st_size} bytes, {len(prs.slides)} láminas)")
+
+
+if __name__ == "__main__":
+    root = Path(__file__).resolve().parent.parent
+    target = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "docs" / "PRESENTACION.pptx"
+    main(target)
