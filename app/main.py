@@ -85,6 +85,7 @@ class ChatIn(BaseModel):
     text: str
     name: str = ""
     email: str = ""
+    contact_id: int | None = None
     channel: str = "web"
     conversation_id: int | None = None
 
@@ -248,10 +249,19 @@ async def chat(payload: ChatIn, db: Session = Depends(get_db)) -> dict:
         contact = db.get(Contact, conversation.contact_id)
         channel = conversation.channel
     else:
-        contact = find_or_create_contact(db, {
-            "name": payload.name, "email": payload.email, "channel": payload.channel
-        })
         channel = payload.channel
+        if payload.contact_id is not None:
+            contact = db.get(Contact, payload.contact_id)
+            if contact is None:
+                raise HTTPException(status_code=404, detail="Contacto no encontrado")
+            contact_channels = list(contact.channels or [])
+            if channel not in contact_channels:
+                contact.channels = [*contact_channels, channel]
+                db.flush()
+        else:
+            contact = find_or_create_contact(db, {
+                "name": payload.name, "email": payload.email, "channel": payload.channel
+            })
 
     if queue.enabled:
         conversation = conversation or open_conversation(db, contact, channel)

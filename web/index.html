@@ -81,9 +81,12 @@
             <div class="chat-head"><strong>Ventana de atención</strong><span id="chat-state" class="badge">Nueva conversación</span></div>
             <div id="chat-messages" class="chat-messages"><div class="bubble ai">¡Hola! Soy el asistente del CRM. Cuéntame en qué puedo ayudarte.</div></div>
             <div id="chat-form" class="chat-form">
-              <input id="chat-name" placeholder="Tu nombre">
-              <input id="chat-email" placeholder="correo@ejemplo.com">
-              <div class="chat-row"><input id="chat-input" placeholder="Escribe tu mensaje…"><button id="chat-send" class="primary">Enviar</button></div>
+              <label class="chat-contact-field">Cliente
+                <select id="chat-contact" aria-label="Seleccionar cliente">
+                  <option value="">Selecciona un contacto…</option>
+                </select>
+              </label>
+              <div class="chat-row"><input id="chat-input" placeholder="Selecciona un cliente para escribir…" disabled><button id="chat-send" class="primary" disabled>Enviar</button></div>
             </div>
           </div>
           <div class="card side-info"><h2>Cómo funciona</h2>
