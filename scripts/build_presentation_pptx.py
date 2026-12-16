@@ -477,102 +477,122 @@ def slide_architecture(prs):
     header(slide, "02 · Arquitectura",
            ["Cuatro capas: presentación, comunicación, IA y datos"], content_top=112)
     diagram_scale = 1.05
-    diagram_x = PADX + (CONTENT_W - 1040 * diagram_scale) / 2
-    sm = SvgMap(diagram_x, 146, scale=diagram_scale)
+    sm = SvgMap(PADX, 118, scale=diagram_scale)
 
     # Lanes
-    for x, y, w, h in [(8, 6, 232, 440), (254, 6, 232, 440),
-                       (500, 6, 300, 440), (814, 6, 218, 440)]:
+    for x, y, w, h in [(8, 36, 232, 438), (252, 36, 252, 438),
+                       (516, 36, 300, 438), (828, 36, 276, 438)]:
         rect(slide, sm.x(x), sm.y(y), sm.w(w), sm.h(h), fill=LANE, line=PANEL_BORDER,
              lw=1, radius=sm.w(12))
-    for text, x in [("PRESENTACIÓN", 20), ("COMUNICACIÓN", 266),
-                    ("INTELIGENCIA ARTIFICIAL", 512), ("DATOS", 826)]:
-        svg_label(slide, text, x, 27, sm, size_svg=11, color=LANE_HEAD, bold=True, spacing=1.6)
+    for text, x in [("PRESENTACIÓN", 20), ("COMUNICACIÓN", 264),
+                    ("INTELIGENCIA ARTIFICIAL", 528), ("DATOS", 840)]:
+        svg_label(slide, text, x, 58, sm, size_svg=11, color=LANE_HEAD, bold=True, spacing=1.6)
 
-    # Cajas
-    svg_box(slide, sm, 48, 46, 152, 40, [("Aplicación CRM", 12.5, TEXT, True)], "hi")
-    for text, x in [("Dashboards", 16), ("Gestión de", 90), ("Ventana", 164)]:
-        pass
-    svg_box(slide, sm, 16, 128, 66, 48,
+    # Actores externos
+    svg_box(slide, sm, 48, 0, 152, 26, [("Usuarios del CRM", 10.5, TEXT, True)])
+    svg_box(slide, sm, 350, 0, 116, 26, [("Clientes", 10.5, TEXT, True)])
+
+    # Capa de presentación
+    svg_box(slide, sm, 48, 76, 152, 40, [("Aplicación CRM", 12.5, TEXT, True)], "hi")
+    svg_box(slide, sm, 16, 146, 66, 46,
             [("Dashboards", 10.5, TEXT, True), ("y gráficos", 10.5, TEXT, True)])
-    svg_box(slide, sm, 90, 128, 66, 48,
+    svg_box(slide, sm, 90, 146, 66, 46,
             [("Gestión de", 10.5, TEXT, True), ("contactos", 10.5, TEXT, True)])
-    svg_box(slide, sm, 164, 128, 66, 48,
+    svg_box(slide, sm, 164, 146, 66, 46,
             [("Ventana", 10.5, TEXT, True), ("de chat", 10.5, TEXT, True)])
 
-    svg_box(slide, sm, 272, 46, 196, 40,
-            [("API Gateway / Backend", 12.5, TEXT, True), ("FastAPI :8000", 10.5, SUB, False)], "hi")
-    svg_box(slide, sm, 272, 140, 92, 40,
-            [("WebSockets", 11, TEXT, True), ("/ws", 10.5, SUB, False)])
-    svg_box(slide, sm, 378, 140, 90, 40,
-            [("Integración", 10.5, TEXT, True), ("WhatsApp · Gmail", 10.5, SUB, False)])
+    # Capa de comunicación
+    svg_box(slide, sm, 264, 76, 216, 42,
+            [("API Gateway / Backend", 12.5, TEXT, True),
+             ("FastAPI :8000 · auth y roles", 9.5, SUB, False)], "hi")
+    svg_box(slide, sm, 264, 146, 100, 44,
+            [("WebSockets", 11, TEXT, True), ("/ws · /ws/staff", 9.5, SUB, False)])
+    svg_box(slide, sm, 376, 146, 104, 44,
+            [("Integración", 10.5, TEXT, True), ("WhatsApp · Gmail", 9.5, SUB, False)])
+    svg_box(slide, sm, 264, 236, 216, 44,
+            [("crm-worker", 12.5, TEXT, True),
+             ("consume crm:jobs · pipeline", 9.5, SUB, False)])
 
-    svg_box(slide, sm, 520, 44, 260, 46,
+    # Capa de inteligencia artificial
+    svg_box(slide, sm, 532, 76, 264, 46,
             [("Clasificador JEV", 12.5, TEXT, True),
-             ("Clef-Flash 9B · Jev/SystemOne local :8081", 10.5, SUB, False)], "hi")
-    svg_box(slide, sm, 556, 110, 188, 36, [("Agente orquestador", 12.5, TEXT, True)])
-    svg_box(slide, sm, 512, 168, 84, 40,
+             ("opencode · Clef local opcional", 10.5, SUB, False)], "hi")
+    svg_box(slide, sm, 568, 146, 188, 38, [("Agente orquestador", 12, TEXT, True)])
+    svg_box(slide, sm, 528, 202, 84, 40,
             [("Ejecutor", 10.5, TEXT, True), ("pedidos · datos", 9, SUB, False)])
-    svg_box(slide, sm, 606, 168, 80, 40,
+    svg_box(slide, sm, 622, 202, 80, 40,
             [("Soporte", 10.5, TEXT, True), ("RAG · FAQs", 9, SUB, False)])
-    svg_box(slide, sm, 696, 168, 92, 40,
+    svg_box(slide, sm, 712, 202, 92, 40,
             [("Ventas", 10.5, TEXT, True), ("oportunidades", 9, SUB, False)])
-    svg_box(slide, sm, 512, 234, 140, 44,
-            [("Base de conocimiento", 11, TEXT, True), ("RAG · pgvector", 10.5, SUB, False)])
-    svg_box(slide, sm, 664, 234, 124, 44,
+    svg_box(slide, sm, 528, 264, 140, 46,
+            [("Base de conocimiento", 11, TEXT, True), ("RAG · pgvector", 10, SUB, False)])
+    svg_box(slide, sm, 684, 264, 122, 46,
             [("Intervención", 11, TEXT, True), ("humana", 11, TEXT, True)], "amber")
 
-    svg_box(slide, sm, 830, 108, 186, 44,
+    # Capa de datos
+    svg_box(slide, sm, 846, 104, 236, 48,
             [("Redis 7", 12.5, TEXT, True), ("cola crm:jobs · pub/sub", 10.5, SUB, False)], "hi")
-    svg_box(slide, sm, 830, 170, 186, 52,
-            [("PostgreSQL 17", 12.5, TEXT, True), ("CRM + pgvector", 10.5, SUB, False)], "hi")
-    svg_box(slide, sm, 830, 240, 186, 44,
-            [("Vector Store", 12.5, TEXT, True), ("knowledge_docs.embedding", 10.5, SUB, False)])
+    svg_box(slide, sm, 846, 290, 236, 84,
+            [("PostgreSQL 17", 12.5, TEXT, True), ("CRM + pgvector", 10.5, SUB, False),
+             ("knowledge_docs.embedding", 9.5, SUB, False)], "hi")
 
     # Flechas de flujo (azul)
     blue_edges = [
-        ([(200, 66), (272, 66)], False, False),
-        ([(49, 128), (49, 104), (330, 104), (330, 86)], False, False),
-        ([(197, 152), (272, 160)], False, False),
-        ([(300, 86), (300, 140)], True, False),
-        ([(440, 86), (440, 140)], False, False),
-        ([(468, 160), (494, 160), (494, 67), (520, 67)], False, False),
-        ([(650, 90), (650, 110)], False, False),
-        ([(650, 146), (650, 158)], False, False),
-        ([(554, 158), (554, 168)], False, False),
-        ([(646, 158), (646, 168)], False, False),
-        ([(742, 158), (742, 168)], False, False),
-        ([(556, 128), (504, 128), (504, 256), (512, 256)], False, False),
-        ([(744, 128), (796, 128), (796, 256), (788, 256)], False, False),
-        ([(744, 118), (800, 118), (800, 130), (830, 130)], False, False),
-        ([(788, 188), (830, 192)], False, False),
-        ([(600, 278), (600, 302), (806, 302), (806, 262), (830, 262)], False, False),
+        # Actores y presentación
+        ([(124, 26), (124, 76)], False, False),
+        ([(200, 96), (264, 96)], False, False),
+        ([(76, 116), (76, 132), (32, 132), (32, 146)], False, False),
+        ([(124, 116), (124, 146)], False, False),
+        ([(176, 116), (176, 132), (197, 132), (197, 146)], False, False),
+        ([(60, 146), (60, 135), (340, 135), (340, 118)], False, False),
+        ([(197, 192), (240, 192), (240, 162), (264, 162)], False, False),
+        ([(350, 13), (246, 13), (246, 168), (230, 168)], False, False),
+        # Comunicación
+        ([(310, 118), (310, 146)], True, False),
+        ([(434, 118), (434, 146)], True, False),
+        ([(466, 13), (496, 13), (496, 158), (480, 158)], False, False),
+        # Cola: API -> Redis -> crm-worker -> JEV
+        ([(440, 118), (440, 130), (846, 130)], False, False),
+        ([(488, 130), (488, 342), (846, 342)], False, False),
+        ([(846, 144), (834, 144), (834, 324), (320, 324), (320, 280)], False, False),
+        ([(480, 256), (510, 256), (510, 98), (532, 98)], False, False),
+        # Persistencia
+        ([(430, 280), (430, 392), (964, 392), (964, 374)], False, False),
+        ([(598, 310), (598, 358), (846, 358)], False, False),
+        # Pub/sub de Redis a la API/WebSockets
+        ([(900, 104), (900, 68), (400, 68), (400, 76)], False, False),
+        # IA: JEV -> orquestador -> agentes / RAG / humano
+        ([(664, 122), (664, 146)], False, False),
+        ([(662, 184), (662, 193), (570, 193), (570, 202)], False, False),
+        ([(662, 184), (662, 202)], False, False),
+        ([(662, 184), (662, 193), (758, 193), (758, 202)], False, False),
+        ([(568, 174), (520, 174), (520, 287), (528, 287)], False, False),
+        ([(756, 174), (818, 174), (818, 287), (806, 287)], False, False),
     ]
     for points, both, _ in blue_edges:
         pts = [(sm.x(x), sm.y(y)) for x, y in points]
         arrow_path(slide, pts, BLUE, lw=1.6, both=both)
-    # Bus horizontal orquestador -> agentes
-    connector(slide, sm.x(554), sm.y(158), sm.x(742), sm.y(158), BLUE, lw=1.6)
 
-    # Corrección 2: vuelta al cliente (ámbar, discontinua)
+    # Corrección: la intervención humana vuelve al cliente (ámbar discontinua)
     for points in (
-        [(700, 278), (700, 408), (316, 408), (316, 180)],
-        [(760, 278), (760, 430), (424, 430), (424, 180)],
+        [(720, 310), (720, 430), (258, 430), (258, 178), (264, 178)],
+        [(760, 310), (760, 452), (496, 452), (496, 178), (480, 178)],
     ):
         pts = [(sm.x(x), sm.y(y)) for x, y in points]
         arrow_path(slide, pts, AMBER, dashed=True, lw=1.6)
 
     # Etiquetas de aristas
     for text, x, y, color in [
-        ("métricas vía API", 150, 100, EDGE_LABEL),
-        ("webhook", 446, 112, EDGE_LABEL),
-        ("mensajes", 474, 152, EDGE_LABEL),
-        ("encola", 762, 112, EDGE_LABEL),
-        ("embeddings", 706, 316, EDGE_LABEL),
-        ("respuesta por WebSocket", 430, 398, AMBER),
-        ("y por su canal (WhatsApp / Gmail)", 520, 420, AMBER),
+        ("métricas vía API", 150, 131, EDGE_LABEL),
+        ("encola crm:jobs", 620, 142, EDGE_LABEL),
+        ("consume", 432, 320, EDGE_LABEL),
+        ("pub/sub", 906, 86, EDGE_LABEL),
+        ("RAG · pgvector", 664, 371, EDGE_LABEL),
+        ("persiste", 650, 386, EDGE_LABEL),
+        ("respuesta por WebSocket", 312, 424, AMBER),
+        ("y por su canal (WhatsApp / Gmail)", 520, 446, AMBER),
     ]:
-        svg_label(slide, text, x, y, sm, size_svg=10, color=color)
+        svg_label(slide, text, x, y, sm, size_svg=9.5, color=color)
 
     # Leyenda
     tf = text_frame(slide, PADX, 636, CONTENT_W, 15, wrap=False)
@@ -591,8 +611,9 @@ def slide_architecture(prs):
             add_run(p, "\u2003\u2003", 11, MUTED)
     footer(slide, "docs/ARQUITECTURA.mmd · diagrama Mermaid completo", "3 / 5")
     slide.notes_slide.notes_text_frame.text = (
-        "Arquitectura en cuatro capas. Destacar las tres correcciones: métricas vía API, la intervención "
-        "humana vuelve al cliente y Redis/pgvector explícitos; además auth/roles, worker y canales reales."
+        "Arquitectura en cuatro capas. Flujo real: webhook/API encola en Redis, crm-worker consume y "
+        "llama a JEV, el orquestador enruta a los agentes; pgvector vive dentro de PostgreSQL. "
+        "La intervención humana responde por WebSockets y por el canal del cliente."
     )
     return slide
 
