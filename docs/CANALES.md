@@ -1,5 +1,10 @@
 # Canales externos
 
+> Para usar WhatsApp sin la Cloud API de Meta (por ejemplo porque no llega el SMS de
+> verificación), el CRM incluye el proveedor `baileys` (WhatsApp Web por QR):
+> ver [`WHATSAPP_BAILEYS.md`](WHATSAPP_BAILEYS.md). El resto de este documento describe
+> la integración con la API oficial de Meta y Gmail.
+
 Los adaptadores de canal viven en `app/channels.py`. Cada uno traduce el payload real del
 proveedor a un `InboundMessage` (campos `external_id`, `text`, `contact`, `channel`) y expone
 `build_request(contact, text, context)` para construir la petición HTTP de salida sin
@@ -184,7 +189,9 @@ mismo hilo. `thread_id` se envía además como `threadId` de la API de Gmail. La
 
 | Variable | Obligatoria | Uso |
 |---|---|---|
-| `GMAIL_TOKEN` | Sí, para enviar y para leer el historial | Token OAuth 2.0 con *scope* `gmail.modify` |
+| `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` | Recomendado | OAuth con refresco automático del access token; ver `docs/GMAIL_SETUP.md` |
+| `GMAIL_TOKEN` | Alternativa | Access token OAuth estático con *scope* `gmail.modify` (alternativa si no hay refresh) |
+| `GMAIL_TOPIC` | Para `users.watch` | `projects/<proyecto>/topics/gmail-push` |
 | `GMAIL_TEST_TO` | Solo para la comprobación en vivo | Correo que recibe el mensaje de prueba |
 
 ### Probarlo
@@ -199,11 +206,10 @@ GMAIL_TOKEN=... GMAIL_TEST_TO=cliente@example.com python3 scripts/check_channels
 
 ### Pendiente de Gmail
 
-- Renovar el `watch` cada 7 días o menos: la API de Gmail deja de entregar notificaciones.
+- Renovar el `watch` cada 7 días o menos (`scripts/gmail_oauth_setup.py --watch-only --topic ...`): la API de Gmail deja de entregar notificaciones.
 - La sincronización de respaldo usa `q=in:inbox&maxResults=5`: al arrancar en frío se
-  relecten los últimos correos de la bandeja, no solo el que sirvió de aviso.
+  releen los últimos correos de la bandeja, no solo el que sirvió de aviso.
 - Validar la autenticación de la suscripción push de Pub/Sub (token OIDC del suscriptor).
-- Renovar el `GMAIL_TOKEN` OAuth cuando caduque: hoy es un token estático sin refresh.
 - Responder con `Cc`/`Bcc` y adjuntos; la plantilla actual solo admite `To` y cuerpo de texto.
 
 ---

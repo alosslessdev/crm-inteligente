@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from app import agents, channels, jev
 from app.config import settings
-from app.db import Contact, Message, SessionLocal, Solicitud
+from app.db import Contact, Conversation, Message, SessionLocal, Solicitud
 from app.jev import escalation_policy, heuristic_classify
 from app.llm_provider import InferenceError, extract_json
 
@@ -168,6 +168,23 @@ def test_agent_cannot_read_another_contact_order(client: TestClient, monkeypatch
     assert data["escalated"] is True
     assert "PED-1042" not in data["reply"]
     assert "humano" in data["reply"]
+
+
+def test_spam_content_is_not_a_query_nor_complaint_and_gets_no_reply(client: TestClient):
+    data = client.post("/api/chat", json={
+        "text": "¡Ganaste un premio! Haz clic aquí y verifica tu cuenta para reclamar tu bitcoin",
+        "name": "Spam Prueba", "email": "spam-prueba@example.com", "channel": "web",
+    }).json()
+    assert data["classification"]["tipo_solicitud"] == "no_consulta"
+    assert data["classification"]["intent"] in jev.INTENTS
+    assert data["route"] == "sin_respuesta"
+    assert data["reply_id"] is None
+    assert data["escalated"] is False
+    with SessionLocal() as db:
+        conv = db.get(Conversation, data["conversation_id"])
+        assert conv.status == "cerrada"
+        mensajes = db.query(Message).filter(Message.conversation_id == conv.id).all()
+        assert [m.direction for m in mensajes] == ["entrante"]
 
 
 def test_human_handoff_closes_the_loop(client: TestClient):

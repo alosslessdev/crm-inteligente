@@ -1,5 +1,8 @@
 const state = { token: '', user: null, view: 'dashboard', contacts: [], tickets: [],
-  conversationId: null, wsTicket: null, ws: null, seenIds: new Set() };
+  conversationId: null, wsTicket: null, ws: null, seenIds: new Set(),
+  notifications: [], queue: [], queueDeadlines: new Map(), ticketStatus: new Map(),
+  notifOpen: false, notifTimer: null, statusFetching: false,
+  staffWs: null, staffReconnectTimer: null };
 const $ = (id) => document.getElementById(id);
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -119,12 +122,140 @@ async function openContact(id) {
 }
 
 // ---------- Bandeja ----------
+function formatRemaining(totalSeconds) {
+  const seconds = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const secs = seconds % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  return hours > 0 ? `${pad(hours)}:${pad(minutes)}:${pad(secs)}` : `${pad(minutes)}:${pad(secs)}`;
+}
+
+function slaSummary(sla) {
+  if (!sla) return 'SLA —';
+  const seconds = sla.vence_en_segundos;
+  if (seconds === null || seconds === undefined) return sla.cumplido ? 'SLA cumplido' : 'SLA —';
+  return (sla.infringido || seconds <= 0) ? 'SLA incumplido' : `SLA ${formatRemaining(seconds)}`;
+}
+
+function renderTicketList() {
+  const list = $('ticket-list');
+  if (!list) return;
+  list.innerHTML = state.tickets.map((t) => {
+    const prio = t.priority || (t.sla && t.sla.prioridad) || 'baja';
+    const sla = t.sla || {};
+    const overdue = !!sla.infringido || (typeof sla.vence_en_segundos === 'number' && sla.vence_en_segundos <= 0);
+    return `<div class="ticket-item" data-id="${t.id}">
+      <strong>${esc(t.contact_name)} <span class="badge ${esc(prio)} priority-${esc(prio)}">${esc(prio)}</span></strong>
+      <p>${esc(t.reason)}</p>
+      <small class="muted">#${t.id} · ${esc(t.channel)} · ${esc(t.status)} ·
+        <span class="${overdue ? 'sla-overdue' : ''}">${esc(slaSummary(sla))}</span></small></div>`;
+  }).join('') || '<p class="muted">No hay casos escalados.</p>';
+  list.querySelectorAll('.ticket-item').forEach((item) => {
+    item.onclick = () => openTicket(Number(item.dataset.id)).catch(showError);
+  });
+}
+
+async function loadTicketList() {
+  const tickets = await api('/api/tickets');
+  state.tickets = Array.isArray(tickets) ? tickets : [];
+  state.tickets.forEach((t) => state.ticketStatus.set(t.id, t.status));
+  renderTicketList();
+  renderNotifications();
+}
+
+function renderQueue() {
+  const list = $('queue-list');
+  if (!list) return;
+  if (state.queueError) {
+    state.queueDeadlines = new Map();
+    list.innerHTML = `<p class="muted">No se pudo cargar la cola priorizada: ${esc(state.queueError)}</p>`;
+    return;
+  }
+  if (!state.queue.length) {
+    state.queueDeadlines = new Map();
+    list.innerHTML = '<p class="muted">No hay casos pendientes en la cola.</p>';
+    return;
+  }
+  const now = Date.now();
+  state.queueDeadlines = new Map();
+  list.innerHTML = state.queue.map((t) => {
+    const sla = t.sla || {};
+    const prio = sla.prioridad || t.priority || 'baja';
+    const seconds = sla.vence_en_segundos;
+    const hasSla = seconds !== null && seconds !== undefined;
+    const deadline = hasSla ? now + Number(seconds) * 1000 : null;
+    state.queueDeadlines.set(Number(t.id), { deadline, infringed: !!sla.infringido });
+    const overdue = !!sla.infringido || (hasSla && Number(seconds) <= 0);
+    const countdown = hasSla ? formatRemaining(overdue ? 0 : seconds) : '—';
+    return `<div class="queue-item${overdue ? ' overdue' : ''}" data-id="${t.id}">
+      <div class="queue-main">
+        <div class="queue-title">
+          <span class="badge ${esc(prio)} priority-${esc(prio)}">${esc(prio)}</span>
+          <strong>${esc(t.contact_name)}</strong>
+          <span class="tag">${esc(t.channel)}</span>
+          <span class="badge">${esc(t.status)}</span>
+        </div>
+        <p class="queue-reason">${esc(t.reason)}</p>
+        <div class="queue-meta">
+          <span class="queue-sla${overdue ? ' sla-overdue' : ''}" data-sla-id="${t.id}">SLA: ${countdown}</span>
+          <span class="sla-broken${overdue ? '' : ' hidden'}" data-sla-broken="${t.id}">SLA incumplido</span>
+        </div>
+      </div>
+      <button type="button" class="ghost queue-open" data-queue-open="${t.id}">Atender</button>
+    </div>`;
+  }).join('');
+  list.querySelectorAll('.queue-item').forEach((item) => {
+    const open = () => openTicket(Number(item.dataset.id)).catch(showError);
+    item.onclick = open;
+    const btn = item.querySelector('.queue-open');
+    if (btn) btn.onclick = (e) => { e.stopPropagation(); open(); };
+  });
+  tickQueueCountdowns();
+}
+
+function tickQueueCountdowns() {
+  if (!state.queueDeadlines || !state.queueDeadlines.size) return;
+  const now = Date.now();
+  for (const [id, info] of state.queueDeadlines) {
+    const countdownEl = document.querySelector(`[data-sla-id="${id}"]`);
+    if (!countdownEl) continue;
+    const brokenEl = document.querySelector(`[data-sla-broken="${id}"]`);
+    const itemEl = countdownEl.closest('.queue-item');
+    if (!info || info.deadline === null) {
+      countdownEl.textContent = 'SLA: —';
+      countdownEl.classList.remove('sla-overdue');
+      if (brokenEl) brokenEl.classList.add('hidden');
+      if (itemEl) itemEl.classList.remove('overdue');
+      continue;
+    }
+    const remaining = Math.max(0, Math.ceil((info.deadline - now) / 1000));
+    const overdue = info.infringed || remaining <= 0;
+    countdownEl.textContent = `SLA: ${formatRemaining(remaining)}`;
+    countdownEl.classList.toggle('sla-overdue', overdue);
+    if (brokenEl) brokenEl.classList.toggle('hidden', !overdue);
+    if (itemEl) itemEl.classList.toggle('overdue', overdue);
+  }
+}
+
+async function loadQueue() {
+  if (!state.token) return;
+  try {
+    const items = await api('/api/tickets/queue');
+    state.queue = Array.isArray(items) ? items : [];
+    state.queueError = '';
+    state.queue.forEach((t) => state.ticketStatus.set(t.id, t.status));
+    renderQueue();
+  } catch (e) {
+    state.queueError = e.message;
+    state.queue = [];
+    renderQueue();
+  }
+}
+
 async function loadTickets() {
-  state.tickets = await api('/api/tickets');
-  $('ticket-list').innerHTML = state.tickets.map((t) => `<div class="ticket-item" data-id="${t.id}">
-    <strong>${esc(t.contact_name)} <span class="badge ${esc(t.priority || 'baja')}">${esc(t.priority || 'baja')}</span></strong>
-    <p>${esc(t.reason)}</p><small class="muted">#${t.id} · ${esc(t.channel)} · ${esc(t.status)}</small></div>`).join('') || '<p class="muted">No hay casos escalados.</p>';
-  document.querySelectorAll('#ticket-list .ticket-item').forEach((item) => item.onclick = () => openTicket(Number(item.dataset.id)));
+  const [ticketsResult] = await Promise.allSettled([loadTicketList(), loadQueue()]);
+  if (ticketsResult.status === 'rejected') throw ticketsResult.reason;
 }
 
 async function openTicket(id) {
@@ -248,6 +379,176 @@ async function loadAudit() {
     <td>#${a.conversation_id}</td><td class="muted">${esc(a.created_at.slice(0, 16))}</td></tr>`).join('');
 }
 
+// ---------- Avisos y tiempo real ----------
+function relativeTime(iso) {
+  const ts = new Date(iso).getTime();
+  if (!Number.isFinite(ts)) return '';
+  const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diff < 10) return 'ahora';
+  if (diff < 60) return `hace ${diff} s`;
+  if (diff < 3600) return `hace ${Math.floor(diff / 60)} min`;
+  if (diff < 86400) return `hace ${Math.floor(diff / 3600)} h`;
+  return `hace ${Math.floor(diff / 86400)} d`;
+}
+
+function renderNotifications() {
+  const countEl = $('notif-count');
+  const listEl = $('notif-list');
+  if (!countEl || !listEl) return;
+  const unread = state.notifications.filter((n) => !n.leida).length;
+  countEl.textContent = unread > 99 ? '99+' : String(unread);
+  countEl.classList.toggle('hidden', unread === 0);
+  if (!state.token) {
+    listEl.innerHTML = '<p class="muted notif-empty">Inicia sesión para ver tus avisos.</p>';
+    return;
+  }
+  if (!state.notifications.length) {
+    listEl.innerHTML = '<p class="muted notif-empty">No tienes avisos.</p>';
+    return;
+  }
+  listEl.innerHTML = state.notifications.map((n) => {
+    const ticketId = n.ticket_id ? Number(n.ticket_id) : null;
+    const resolved = ticketId && state.ticketStatus.get(ticketId) === 'resuelto';
+    return `<button type="button" class="notif-item${n.leida ? ' read' : ''}" data-notif-id="${n.id}">
+      <div class="notif-item-head">
+        <strong>${esc(n.title)}</strong>
+        ${resolved ? '<span class="badge cerrada">Resuelto</span>' : ''}
+        <span class="notif-time">${esc(relativeTime(n.created_at))}</span>
+      </div>
+      <p>${esc(n.body)}</p>
+    </button>`;
+  }).join('');
+  listEl.querySelectorAll('.notif-item').forEach((el) => {
+    el.onclick = () => openNotification(Number(el.dataset.notifId));
+  });
+}
+
+async function refreshNotificationTicketStatuses(force = false) {
+  if (state.statusFetching || !state.token) return;
+  if (!force && !state.notifOpen) {
+    const missing = state.notifications.some((n) => n.ticket_id && !state.ticketStatus.has(Number(n.ticket_id)));
+    if (!missing) return;
+  }
+  state.statusFetching = true;
+  try {
+    const tickets = await api('/api/tickets');
+    state.ticketStatus.clear();
+    for (const t of tickets) state.ticketStatus.set(t.id, t.status);
+    renderNotifications();
+  } catch (e) { /* la bandeja puede no estar disponible para este rol */ }
+  finally { state.statusFetching = false; }
+}
+
+async function loadNotifications(forceStatus = false) {
+  if (!state.token) return;
+  const items = await api('/api/notifications');
+  state.notifications = Array.isArray(items) ? items : [];
+  renderNotifications();
+  await refreshNotificationTicketStatuses(forceStatus);
+}
+
+function toggleNotifPanel(force) {
+  const panel = $('notif-panel');
+  const bell = $('notif-bell');
+  if (!panel || !bell) return;
+  const open = typeof force === 'boolean' ? force : panel.classList.contains('hidden');
+  panel.classList.toggle('hidden', !open);
+  bell.setAttribute('aria-expanded', String(open));
+  state.notifOpen = open;
+  if (open) {
+    renderNotifications();
+    loadNotifications(true).catch(() => {});
+  }
+}
+
+async function markAllNotificationsRead() {
+  if (!state.token) return;
+  try {
+    await api('/api/notifications/read-all', { method: 'POST' });
+    state.notifications.forEach((n) => { n.leida = true; });
+    renderNotifications();
+  } catch (e) { console.error(e); }
+}
+
+async function openNotification(id) {
+  const n = state.notifications.find((item) => item.id === id);
+  if (!n) return;
+  if (!n.leida) {
+    n.leida = true;
+    renderNotifications();
+    api(`/api/notifications/${n.id}/read`, { method: 'POST' }).catch(() => {
+      n.leida = false;
+      renderNotifications();
+    });
+  }
+  toggleNotifPanel(false);
+  if (n.ticket_id) {
+    try {
+      if (state.view !== 'tickets') setView('tickets');
+      await openTicket(Number(n.ticket_id));
+    } catch (e) { showError(e); }
+  }
+}
+
+function connectStaffWS() {
+  if (!state.token || typeof WebSocket === 'undefined') return;
+  if (state.staffWs && (state.staffWs.readyState === WebSocket.OPEN || state.staffWs.readyState === WebSocket.CONNECTING)) return;
+  const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+  let ws;
+  try {
+    ws = new WebSocket(`${scheme}://${location.host}/ws/staff?token=${encodeURIComponent(state.token)}`);
+  } catch (e) {
+    scheduleStaffReconnect();
+    return;
+  }
+  state.staffWs = ws;
+  ws.onmessage = (event) => {
+    let data;
+    try { data = JSON.parse(event.data); } catch (e) { return; }
+    if (!data || data.type !== 'notificacion') return;
+    loadQueue().catch(() => {});
+    loadNotifications().catch(() => {});
+    if (state.view === 'tickets') loadTicketList().catch(() => {});
+  };
+  ws.onerror = () => { /* la reconexión se gestiona en onclose */ };
+  ws.onclose = () => {
+    if (state.staffWs !== ws) return;
+    state.staffWs = null;
+    scheduleStaffReconnect();
+  };
+}
+
+function scheduleStaffReconnect() {
+  if (!state.token || state.staffReconnectTimer) return;
+  state.staffReconnectTimer = setTimeout(() => {
+    state.staffReconnectTimer = null;
+    if (state.token) connectStaffWS();
+  }, 3000);
+}
+
+function stopStaffRealtime() {
+  if (state.notifTimer) { clearInterval(state.notifTimer); state.notifTimer = null; }
+  if (state.staffReconnectTimer) { clearTimeout(state.staffReconnectTimer); state.staffReconnectTimer = null; }
+  if (state.staffWs) {
+    const ws = state.staffWs;
+    state.staffWs = null;
+    try { ws.close(); } catch (e) { /* ignorar */ }
+  }
+}
+
+function startStaffRealtime() {
+  if (!state.token) return;
+  connectStaffWS();
+  loadNotifications().catch(() => {});
+  if (!state.notifTimer) {
+    state.notifTimer = setInterval(() => {
+      if (!state.token) return;
+      loadNotifications().catch(() => {});
+      if (state.view === 'tickets') loadTickets().catch(() => {});
+    }, 20000);
+  }
+}
+
 // ---------- Sesión ----------
 async function login(email, password) {
   const result = await api('/api/auth/login', { method: 'POST', body: { email, password } });
@@ -256,11 +557,23 @@ async function login(email, password) {
   $('login-overlay').classList.add('hidden');
   $('user-chip').textContent = `${result.user.name} · ${result.user.role}`;
   setView('dashboard');
+  startStaffRealtime();
 }
 
 function init() {
   document.querySelectorAll('#nav button').forEach((btn) => btn.onclick = () => setView(btn.dataset.view));
-  $('logout').onclick = () => { state.token = ''; state.user = null; localStorage.removeItem('crm-token'); location.reload(); };
+  $('logout').onclick = () => { state.token = ''; state.user = null; stopStaffRealtime(); localStorage.removeItem('crm-token'); location.reload(); };
+  $('notif-bell').onclick = () => toggleNotifPanel();
+  $('notif-read-all').onclick = markAllNotificationsRead;
+  document.addEventListener('click', (e) => {
+    if (!state.notifOpen) return;
+    const wrap = $('notif-wrap');
+    if (wrap && !wrap.contains(e.target)) toggleNotifPanel(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.notifOpen) toggleNotifPanel(false);
+  });
+  setInterval(tickQueueCountdowns, 1000);
   $('contact-search').oninput = (e) => loadContacts(e.target.value);
   $('chat-send').onclick = sendChat;
   $('chat-input').onkeydown = (e) => { if (e.key === 'Enter') sendChat(); };
@@ -279,7 +592,7 @@ function init() {
   if (saved) {
     state.token = saved;
     api('/api/me').then((user) => { state.user = user; $('login-overlay').classList.add('hidden');
-      $('user-chip').textContent = `${user.name} · ${user.role}`; setView('dashboard'); })
+      $('user-chip').textContent = `${user.name} · ${user.role}`; setView('dashboard'); startStaffRealtime(); })
       .catch(() => { state.token = ''; localStorage.removeItem('crm-token'); });
   }
 }

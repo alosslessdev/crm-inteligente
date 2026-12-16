@@ -9,7 +9,9 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import time
 from dataclasses import dataclass, field
+from email.header import Header, decode_header
 
 import httpx
 
@@ -19,6 +21,100 @@ logger = logging.getLogger(__name__)
 
 GRAPH_API = "https://graph.facebook.com/v20.0"
 GMAIL_API = "https://gmail.googleapis.com/gmail/v1"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+
+_gmail_token_cache: dict = {"token": "", "expires_at": 0.0}
+_gmail_identity_cache: dict = {"email": ""}
+_AUTOMATED_LOCAL_PARTS = {
+    "mailer-daemon", "postmaster", "noreply", "no-reply", "do-not-reply",
+    "donotreply", "notifications",
+}
+
+
+def gmail_access_token() -> str:
+    """Devuelve un access token de Gmail vigente.
+
+    Si hay GMAIL_CLIENT_ID + GMAIL_CLIENT_SECRET + GMAIL_REFRESH_TOKEN renueva el token
+    automáticamente (los access tokens de Google caducan en ~1 hora); si no, usa GMAIL_TOKEN.
+    """
+    if settings.gmail_client_id and settings.gmail_client_secret and settings.gmail_refresh_token:
+        if _gmail_token_cache["token"] and _gmail_token_cache["expires_at"] > time.time() + 60:
+            return _gmail_token_cache["token"]
+        try:
+            response = httpx.post(
+                GOOGLE_TOKEN_URL,
+                data={
+                    "client_id": settings.gmail_client_id,
+                    "client_secret": settings.gmail_client_secret,
+                    "refresh_token": settings.gmail_refresh_token,
+                    "grant_type": "refresh_token",
+                },
+                timeout=10,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            token = str(payload.get("access_token", ""))
+            if token:
+                _gmail_token_cache["token"] = token
+                _gmail_token_cache["expires_at"] = time.time() + int(payload.get("expires_in", 3500))
+                return token
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.error("no se pudo renovar el token de Gmail: %s", exc)
+    return settings.gmail_token
+
+
+def gmail_own_address() -> str:
+    """Dirección del buzón autenticado (cacheada) para no responder a mensajes propios."""
+    cached = _gmail_identity_cache["email"]
+    if cached:
+        return cached
+    token = gmail_access_token()
+    if not token:
+        return ""
+    try:
+        response = httpx.get(f"{GMAIL_API}/users/me/profile",
+                             headers={"Authorization": f"Bearer {token}"}, timeout=10)
+        response.raise_for_status()
+        email = str(response.json().get("emailAddress", "")).strip().lower()
+    except (httpx.HTTPError, ValueError):
+        return ""
+    if email:
+        _gmail_identity_cache["email"] = email
+    return email
+
+
+def _normalize_email(email: str) -> str:
+    """Normaliza correo para comparar identidades (sin +alias y sin puntos en Gmail)."""
+    email = (email or "").strip().lower()
+    if "@" not in email:
+        return email
+    local, domain = email.split("@", 1)
+    local = local.split("+", 1)[0]
+    if domain in {"gmail.com", "googlemail.com"}:
+        local = local.replace(".", "")
+        domain = "gmail.com"
+    return f"{local}@{domain}"
+
+
+def _is_automated_email(headers_map: dict[str, str], sender_email: str) -> bool:
+    """Detecta correos automáticos, listas, newsletters y rebotes que no requieren respuesta."""
+    auto_submitted = headers_map.get("auto-submitted", "").strip().lower()
+    if auto_submitted and auto_submitted != "no":
+        return True
+    if headers_map.get("x-autoreply") or headers_map.get("x-autorespond"):
+        return True
+    if headers_map.get("precedence", "").strip().lower() in {"bulk", "list", "junk", "auto_reply"}:
+        return True
+    if headers_map.get("list-id") or headers_map.get("list-unsubscribe"):
+        return True
+    if "multipart/report" in headers_map.get("content-type", "").lower():
+        return True
+    subject = headers_map.get("subject", "").strip().lower()
+    if subject.startswith(("delivery status notification", "undeliverable",
+                           "mail delivery failed", "delivery failure")):
+        return True
+    local = sender_email.split("@", 1)[0].lower().split("+", 1)[0]
+    return local in _AUTOMATED_LOCAL_PARTS
 
 
 class ChannelStateStore:
@@ -127,7 +223,12 @@ class GenericAdapter(ChannelAdapter):
 
 class WhatsAppAdapter(ChannelAdapter):
     name = "whatsapp"
-    provider = "WhatsApp Business Cloud API"
+
+    @property
+    def provider(self) -> str:
+        if settings.whatsapp_provider == "baileys":
+            return "WhatsApp Web (Baileys)"
+        return "WhatsApp Business Cloud API"
 
     def verify(self, params: dict) -> str | None:
         if params.get("hub.mode") == "subscribe" and params.get("hub.verify_token") == settings.whatsapp_verify_token:
@@ -157,10 +258,23 @@ class WhatsAppAdapter(ChannelAdapter):
         return messages
 
     def build_request(self, contact: dict, text: str, context: dict | None = None) -> dict | None:
-        if not (settings.whatsapp_token and settings.whatsapp_phone_id):
-            return None
         recipient = str(contact.get("whatsapp") or contact.get("phone") or "")
         if not recipient:
+            return None
+        if settings.whatsapp_provider == "baileys":
+            digits = "".join(character for character in recipient if character.isdigit())
+            if not digits:
+                return None
+            headers = {"Content-Type": "application/json"}
+            if settings.whatsapp_bridge_token:
+                headers["Authorization"] = f"Bearer {settings.whatsapp_bridge_token}"
+            return {
+                "url": f"{settings.whatsapp_bridge_url}/send",
+                "method": "POST",
+                "headers": headers,
+                "json": {"to": digits, "text": text},
+            }
+        if not (settings.whatsapp_token and settings.whatsapp_phone_id):
             return None
         return {
             "url": f"{GRAPH_API}/{settings.whatsapp_phone_id}/messages",
@@ -212,12 +326,15 @@ class GmailAdapter(ChannelAdapter):
             data = json.loads(base64.urlsafe_b64decode(notification + "=" * (-len(notification) % 4)))
         except (ValueError, json.JSONDecodeError):
             return []
-        if not settings.gmail_token:
+        if not gmail_access_token():
             return []
         return self._fetch_messages(str(data.get("historyId", "")))
 
     def _fetch_messages(self, notification_history_id: str) -> list[InboundMessage]:
-        headers = {"Authorization": f"Bearer {settings.gmail_token}"}
+        token = gmail_access_token()
+        if not token:
+            return []
+        headers = {"Authorization": f"Bearer {token}"}
         start_history_id = self._start_history_id()
         ids: set[str] = set()
         latest_history_id = notification_history_id
@@ -286,9 +403,22 @@ class GmailAdapter(ChannelAdapter):
         return messages
 
     def _to_inbound(self, raw: dict, message_id: str) -> InboundMessage | None:
+        # Los mensajes enviados por este buzón (respuestas del CRM o pruebas a sí mismo)
+        # llevan la etiqueta SENT; procesarlos como entrantes causaría un bucle de respuestas.
+        labels = {str(label).upper() for label in (raw.get("labelIds") or [])}
+        if "SENT" in labels:
+            return None
+        accepted = {str(label).upper() for label in (settings.gmail_watch_labels or ["INBOX"])}
+        if accepted and not (labels & accepted):
+            return None
         headers_map = {h["name"].lower(): h["value"] for h in raw.get("payload", {}).get("headers", [])}
-        sender = headers_map.get("from", "")
+        sender = _decode_mime_header(headers_map.get("from", ""))
         email = sender.split("<")[-1].rstrip(">").strip() if "<" in sender else sender
+        own = gmail_own_address()
+        if own and _normalize_email(email) == _normalize_email(own):
+            return None
+        if _is_automated_email(headers_map, email):
+            return None
         body = _gmail_body(raw.get("payload", {})) or raw.get("snippet", "")
         if not body.strip():
             return None
@@ -300,11 +430,12 @@ class GmailAdapter(ChannelAdapter):
             channel="email",
             provider_message_id=message_id_header,
             thread_id=str(raw.get("threadId", "")),
-            subject=headers_map.get("subject", ""),
+            subject=_decode_mime_header(headers_map.get("subject", "")),
         )
 
     def build_request(self, contact: dict, text: str, context: dict | None = None) -> dict | None:
-        if not settings.gmail_token:
+        token = gmail_access_token()
+        if not token:
             return None
         recipient = str(contact.get("email") or "")
         if not recipient:
@@ -322,18 +453,44 @@ class GmailAdapter(ChannelAdapter):
         return {
             "url": f"{GMAIL_API}/users/me/messages/send",
             "method": "POST",
-            "headers": {"Authorization": f"Bearer {settings.gmail_token}"},
+            "headers": {"Authorization": f"Bearer {token}"},
             "json": body,
         }
 
 
+def _decode_mime_header(value: str) -> str:
+    """Decodifica encabezados RFC 2047 (`=?utf-8?q?...?=`) que devuelve la API de Gmail."""
+    if not value or "=?" not in value:
+        return value
+    try:
+        parts = []
+        for chunk, charset in decode_header(value):
+            if isinstance(chunk, bytes):
+                parts.append(chunk.decode(charset or "utf-8", errors="replace"))
+            else:
+                parts.append(chunk)
+        return "".join(parts)
+    except (ValueError, LookupError, UnicodeError):
+        return value
+
+
+def _encode_header_value(value: str) -> str:
+    """Codifica un encabezado no ASCII como palabra RFC 2047 (evita mojibake en Gmail)."""
+    try:
+        value.encode("ascii")
+        return value
+    except UnicodeEncodeError:
+        return Header(value, "utf-8", maxlinelen=1000).encode()
+
+
 def _gmail_mime(to: str, subject: str, body: str, in_reply_to: str | None = None,
                references: str | None = None) -> str:
-    headers = [f"To: {to}", f"Subject: {subject}"]
+    headers = [f"To: {_encode_header_value(to)}", f"Subject: {_encode_header_value(subject)}"]
     if in_reply_to:
         headers.append(f"In-Reply-To: {in_reply_to}")
     if references:
         headers.append(f"References: {references}")
+    headers += ["MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8"]
     raw = "\r\n".join(headers) + "\r\n\r\n" + body
     return base64.urlsafe_b64encode(raw.encode()).decode()
 
