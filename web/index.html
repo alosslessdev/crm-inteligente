@@ -27,7 +27,22 @@
     <main class="main">
       <header class="topbar">
         <div><h1 id="view-title">Dashboard</h1><p id="view-subtitle">Visión integral de clientes, atención y automatización</p></div>
-        <div id="user-chip" class="user-chip">Sin sesión</div>
+        <div class="topbar-actions">
+          <div id="notif-wrap" class="notif-wrap">
+            <button id="notif-bell" class="notif-bell" type="button" aria-label="Avisos" aria-expanded="false" title="Avisos">
+              <span aria-hidden="true">🔔</span>
+              <span id="notif-count" class="notif-count hidden">0</span>
+            </button>
+            <div id="notif-panel" class="notif-panel hidden" role="region" aria-label="Avisos">
+              <div class="notif-head">
+                <strong>Avisos</strong>
+                <button id="notif-read-all" class="link-button" type="button">Marcar todas como leídas</button>
+              </div>
+              <div id="notif-list" class="notif-list"></div>
+            </div>
+          </div>
+          <div id="user-chip" class="user-chip">Sin sesión</div>
+        </div>
       </header>
 
       <section id="view-dashboard" class="view active">
@@ -50,6 +65,10 @@
       </section>
 
       <section id="view-tickets" class="view">
+        <div class="card queue-card">
+          <h2>Cola priorizada (SLA)</h2>
+          <div id="queue-list" class="queue-list"></div>
+        </div>
         <div class="split">
           <div class="card"><h2>Casos escalados</h2><div id="ticket-list" class="ticket-list"></div></div>
           <div id="ticket-detail" class="card detail"><p class="muted">Selecciona un caso para intervenir.</p></div>

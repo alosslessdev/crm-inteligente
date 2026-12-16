@@ -93,10 +93,24 @@ Cada agente expone un subconjunto de herramientas; el modelo elige una y el agen
 | `consultar_solicitud` | ejecutor | Lista las solicitudes del cliente |
 | `consultar_base_conocimiento` | soporte, ventas | Recuperación RAG con fuente |
 | `registrar_oportunidad` | ventas | Crea una `Opportunity` para seguimiento |
+| `consultar_erp` | ejecutor | **Simulado**: inventario y precio en el ERP |
+| `consultar_envio` | ejecutor | **Simulado**: seguimiento en la transportadora |
+| `generar_pago` | ejecutor | **Simulado**: enlace de pago de la pasarela |
+| `sincronizar_crm_externo` | ventas | **Simulado**: alta en el pipeline comercial externo |
 
 Invariantes de seguridad: un pedido solo se consulta si pertenece al contacto de la
 conversación; la actualización de contacto solo acepta campos permitidos y valida el correo;
 ninguna herramienta escribe fuera de las tablas del CRM.
+
+### Sistemas externos simulados
+
+El proyecto no se integra con ERP, transportadoras, pasarelas de pago ni un CRM externo: son
+sistemas de terceros fuera del alcance. Para poder demostrar el flujo completo sin
+credenciales ajenas, esas cuatro herramientas responden con **datos simulados y
+deterministas** (mismo argumento → misma respuesta) y cada respuesta declara su origen
+(`erp-simulado`, `transportadora-simulada`, `pasarela-simulada`, `externo-simulado`) para que
+nunca se confunda un dato simulado con uno real. El pipeline comercial externo guarda el
+identificador recibido en `opportunities.external_id`.
 
 ## Modelo de datos
 
@@ -106,11 +120,42 @@ ninguna herramienta escribe fuera de las tablas del CRM.
 | `contacts` | Directorio centralizado: correo, teléfono, WhatsApp, canales, etiquetas |
 | `conversations` | Estado de la conversación, canal, asignación y satisfacción |
 | `messages` | Historial unificado, clasificación de cada mensaje y `external_id` único |
-| `tickets` | Casos escalados, responsable, estado y cierre |
+| `tickets` | Casos escalados, responsable, estado, **prioridad**, **vencimiento del SLA** y primera respuesta |
+| `notifications` | Avisos del equipo humano dentro del CRM (escalados, SLA) |
 | `solicitudes` | Solicitudes creadas por los agentes (tipo, descripción, estado) |
 | `action_logs` | Auditoría de JEV, agentes, herramientas, humanos y envíos |
 | `knowledge_docs` | Documentos con vector TF-IDF de 256 dimensiones |
 | `orders`, `opportunities` | Datos que los agentes consultan o crean |
+
+## Identidad del cliente entre canales
+
+El mismo cliente escribe por el chat web, por WhatsApp o por correo. `app/identity.py`
+decide si un mensaje pertenece a una ficha ya conocida:
+
+1. **Identificador exacto** (correo, WhatsApp o teléfono): es el mismo contacto.
+2. **Teléfono con otro formato** (con o sin prefijo internacional): mismo contacto.
+3. **Detalles del cliente**: si el nombre normalizado coincide y hay **una sola** ficha con
+   ese nombre, y ningún dato entra en conflicto (correo distinto, otro WhatsApp), se reutiliza
+   esa ficha y se completan los canales que falten. La decisión queda registrada en
+   `contacts.identity_confidence` e `contacts.identity_details`.
+4. **Nombres ambiguos** (varias fichas con el mismo nombre) o **datos en conflicto**: se crea
+   una ficha nueva. Es preferible duplicar antes que mezclar dos clientes distintos.
+
+## Escalado a humano: prioridad, SLA y avisos
+
+`app/tickets.py` define la cola de trabajo del equipo humano:
+
+- **Prioridad**: la del clasificador de JEV (`queja`, `dato_sensible` y `solicita_humano` son
+  `alta`; `cancelacion`, `cotizacion`, `soporte_tecnico` y `consulta_pedido` son `media`; el
+  resto `baja`).
+- **SLA**: al abrir el ticket se fija `sla_due_at` según la prioridad (15 min, 4 h y 24 h por
+  defecto, configurables con `SLA_MINUTOS_ALTA`, `SLA_MINUTOS_MEDIA`, `SLA_MINUTOS_BAJA`).
+  `first_response_at` registra la primera respuesta humana.
+- **Cola priorizada** (`GET /api/tickets/queue`): primero lo que ya incumplió el SLA, luego por
+  prioridad y, a igualdad, por vencimiento más próximo.
+- **Avisos dentro del CRM** (`notifications`): cada escalado deja un aviso para el rol
+  `supervisor`, que la UI muestra en la campanita de la cabecera y que llega en tiempo real por
+  el WebSocket `/ws/staff`.
 
 ## Canales
 

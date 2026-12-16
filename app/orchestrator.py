@@ -5,7 +5,7 @@ import time
 
 from sqlalchemy.orm import Session
 
-from . import agents, channels
+from . import agents, channels, tickets
 from .db import ActionLog, Contact, Conversation, Message, Ticket, now
 from .jev import classify
 from .events import bus
@@ -27,18 +27,32 @@ def open_conversation(db: Session, contact: Contact, channel: str) -> Conversati
     return conversation
 
 
-def open_ticket(db: Session, conversation: Conversation, reason: str) -> Ticket:
-    ticket = (
-        db.query(Ticket)
-        .filter(Ticket.conversation_id == conversation.id, Ticket.status != "resuelto")
-        .first()
+def open_ticket(db: Session, conversation: Conversation, reason: str,
+                classification: dict | None = None, priority: str | None = None) -> Ticket:
+    """Abre el ticket de una conversación con prioridad y SLA (ver `app/tickets.py`)."""
+    return tickets.open_ticket(db, conversation, reason, classification, priority)
+
+
+def notify_staff(db: Session, ticket: Ticket, conversation: Conversation) -> dict:
+    """Deja el aviso dentro del CRM para el equipo humano (lo recibe la bandeja del supervisor)."""
+    notification = tickets.notify(
+        db,
+        title=f"Caso {ticket.priority} · {conversation.contact.name}",
+        body=(f"{conversation.channel.upper()} · {ticket.reason}\n"
+              f"Prioridad {ticket.priority} · vence "
+              f"{ticket.sla_due_at.isoformat() if ticket.sla_due_at else 's/d'}"),
+        kind="escalado",
+        ticket=ticket,
+        conversation=conversation,
+        target_role="supervisor",
     )
-    if ticket:
-        return ticket
-    ticket = Ticket(conversation_id=conversation.id, reason=reason, status="pendiente")
-    db.add(ticket)
-    db.flush()
-    return ticket
+    return {
+        "id": notification.id,
+        "titulo": notification.title,
+        "prioridad": ticket.priority,
+        "ticket_id": ticket.id,
+        "conversation_id": conversation.id,
+    }
 
 
 def _log(db: Session, conversation: Conversation, agent: str, action: str, payload: dict,
@@ -151,8 +165,30 @@ async def process_inbound(db: Session, contact: Contact, text: str, channel: str
     _log(db, conversation, "jev", "clasificar_mensaje", {"texto": text[:400]},
          {**classification, "duracion_ms": classification_ms}, inbound.id)
 
+    if classification.get("tipo_solicitud") == "no_consulta":
+        # No es una consulta ni un reclamo (spam, publicidad, phishing, avisos): se registra
+        # para trazabilidad pero no se responde ni se escala a un humano.
+        if not history:
+            conversation.status = "cerrada"
+        conversation.updated_at = now()
+        _log(db, conversation, "orquestador", "omitir_no_consulta",
+             {"intencion": classification["intent"],
+              "tipo_solicitud": classification.get("tipo_solicitud"),
+              "confianza": classification["confidence"],
+              "fuente": classification.get("source")},
+             {"respondido": False, "motivo": "no es consulta ni reclamo"}, inbound.id)
+        db.commit()
+        return {
+            "duplicate": False, "conversation_id": conversation.id,
+            "message_id": inbound.id, "reply_id": None,
+            "classification": classification, "route": "sin_respuesta",
+            "escalated": False, "reply": None,
+            "delivery": {"enviado": False, "detalle": "no_consulta: no se responde"},
+        }
+
     if classification["escalate"]:
-        ticket = open_ticket(db, conversation, f"{classification['intent']}: {text[:180]}")
+        ticket = open_ticket(db, conversation, f"{classification['intent']}: {text[:180]}",
+                             classification)
         conversation.status = "escalada"
         conversation.assigned_to = ticket.assignee_id
         reply = _outbound(
@@ -160,19 +196,24 @@ async def process_inbound(db: Session, contact: Contact, text: str, channel: str
             "Entiendo tu situación. Un agente humano revisará el caso y te responderá en breve.",
             channel,
         )
+        aviso = notify_staff(db, ticket, conversation)
         _log(db, conversation, "orquestador", "derivar_a_humano",
              {"intencion": classification["intent"], "confianza": classification["confidence"],
               "fuente": classification.get("source")},
-             {"ticket_id": ticket.id, "motivo": classification["intent"]}, inbound.id)
+             {"ticket_id": ticket.id, "motivo": classification["intent"],
+              "prioridad": ticket.priority, "sla": tickets.sla_state(ticket),
+              "aviso_id": aviso["id"]}, inbound.id)
         db.commit()
         delivery = _deliver(db, conversation, contact, reply)
         db.commit()
         await _publish(conversation, reply, "escalado", ticket.id)
+        await bus.publish(tickets.STAFF_CHANNEL, {"type": "notificacion", **aviso})
         return {
             "duplicate": False, "conversation_id": conversation.id,
             "message_id": inbound.id, "reply_id": reply.id,
             "classification": classification, "route": "intervencion_humana",
             "escalated": True, "ticket_id": ticket.id, "reply": reply.text, "delivery": delivery,
+            "prioridad": ticket.priority, "sla": tickets.sla_state(ticket),
         }
 
     agent = classification.get("agente_sugerido")
@@ -185,20 +226,28 @@ async def process_inbound(db: Session, contact: Contact, text: str, channel: str
              step.get("resultado", {}), inbound.id)
 
     if result.escalate:
-        ticket = open_ticket(db, conversation, f"{result.agent}: {result.escalation_reason}")
+        ticket = open_ticket(db, conversation, f"{result.agent}: {result.escalation_reason}",
+                             classification)
         conversation.status = "escalada"
         conversation.assigned_to = ticket.assignee_id
         reply = _outbound(db, conversation, result.text, channel)
+        aviso = notify_staff(db, ticket, conversation)
+        _log(db, conversation, "orquestador", "escalado_agente",
+             {"agente": result.agent, "motivo": result.escalation_reason},
+             {"ticket_id": ticket.id, "prioridad": ticket.priority,
+              "sla": tickets.sla_state(ticket), "aviso_id": aviso["id"]}, inbound.id)
         db.commit()
         delivery = _deliver(db, conversation, contact, reply)
         db.commit()
         await _publish(conversation, reply, "escalado", ticket.id)
+        await bus.publish(tickets.STAFF_CHANNEL, {"type": "notificacion", **aviso})
         return {
             "duplicate": False, "conversation_id": conversation.id,
             "message_id": inbound.id, "reply_id": reply.id,
             "classification": classification, "route": "intervencion_humana",
             "escalated": True, "ticket_id": ticket.id, "reply": reply.text,
             "steps": result.steps, "delivery": delivery,
+            "prioridad": ticket.priority, "sla": tickets.sla_state(ticket),
         }
 
     conversation.status = "abierta"

@@ -1,6 +1,4 @@
-__pycache__/
-*.py[cod]
-.pytest_cache/
-data/*.db
-.env
-vendor/
+data/whatsapp_auth/
+data/whatsapp_auth_user/
+data/gmail/
+data/crm.db

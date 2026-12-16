@@ -7,6 +7,7 @@ Cada agente expone un subconjunto de herramientas. El flujo es:
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass, field
 
@@ -40,6 +41,22 @@ TOOL_SPECS: dict[str, dict] = {
         "descripcion": "Consulta el estado de un pedido del cliente.",
         "argumentos": {"codigo": "código del pedido, p. ej. PED-1042"},
     },
+    "consultar_erp": {
+        "descripcion": "Consulta el inventario y el precio en el ERP (sistema simulado).",
+        "argumentos": {"producto": "nombre o código del producto"},
+    },
+    "consultar_envio": {
+        "descripcion": "Consulta el seguimiento de un envío en la transportadora (sistema simulado).",
+        "argumentos": {"codigo": "código de seguimiento"},
+    },
+    "generar_pago": {
+        "descripcion": "Genera un enlace de pago para una factura (pasarela simulada).",
+        "argumentos": {"concepto": "concepto del cobro", "monto": "importe en euros"},
+    },
+    "sincronizar_crm_externo": {
+        "descripcion": "Registra la oportunidad en el pipeline comercial externo (sistema simulado).",
+        "argumentos": {"nota": "resumen del interés del cliente"},
+    },
     "actualizar_contacto": {
         "descripcion": "Actualiza un dato de contacto del cliente.",
         "argumentos": {"campo": "email|telefono|whatsapp|empresa", "valor": "nuevo valor"},
@@ -63,9 +80,10 @@ TOOL_SPECS: dict[str, dict] = {
 }
 
 AGENT_TOOLS: dict[str, list[str]] = {
-    "ejecutor": ["consultar_pedido", "actualizar_contacto", "crear_solicitud", "consultar_solicitud"],
+    "ejecutor": ["consultar_pedido", "actualizar_contacto", "crear_solicitud", "consultar_solicitud",
+                 "consultar_erp", "consultar_envio", "generar_pago"],
     "soporte": ["consultar_base_conocimiento", "crear_solicitud"],
-    "ventas": ["consultar_base_conocimiento", "registrar_oportunidad"],
+    "ventas": ["consultar_base_conocimiento", "registrar_oportunidad", "sincronizar_crm_externo"],
 }
 
 AGENT_ROLES = {
@@ -176,8 +194,106 @@ def _tool_registrar_oportunidad(db: Session, conversation: Conversation, args: d
     opportunity = Opportunity(contact_id=conversation.contact_id, note=note[:400], status="nueva")
     db.add(opportunity)
     db.flush()
-    return {"ok": True, "data": {"oportunidad_id": opportunity.id},
+    external_id = _sync_pipeline_externo(opportunity)
+    return {"ok": True, "data": {"oportunidad_id": opportunity.id, "external_id": external_id,
+                                 "pipeline": "simulado"},
             "respuesta": "Registré tu interés para que un especialista comercial te contacte."}
+
+
+# ---------- Sistemas externos simulados ----------
+# El proyecto no se integra con ERP, transportadoras ni pasarelas de pago reales: se
+# simulan con respuestas deterministas para poder demostrar el flujo completo sin
+# depender de credenciales de terceros. Toda respuesta indica su origen ("erp-simulado",
+# "pagos-simulado", ...) para que nadie confunda un dato simulado con uno real.
+CATALOGO_ERP = {
+    "plan pro": {"sku": "SKU-PRO", "precio": 29.9, "stock": 120},
+    "plan empresa": {"sku": "SKU-EMP", "precio": 89.9, "stock": 40},
+    "plan basico": {"sku": "SKU-BAS", "precio": 9.9, "stock": 300},
+}
+ESTADOS_ENVIO = ["en_almacen", "en_transito", "en_reparto", "entregado"]
+
+
+def _digest(*parts: str) -> int:
+    return int(hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:12], 16)
+
+
+def _sync_pipeline_externo(opportunity: Opportunity) -> str:
+    """Registra la oportunidad en el pipeline comercial externo (simulado)."""
+    external_id = f"OPP-{_digest('pipeline', str(opportunity.contact_id), opportunity.note) % 100000:05d}"
+    opportunity.external_id = external_id
+    return external_id
+
+
+def _tool_consultar_erp(db: Session, conversation: Conversation, args: dict) -> dict:
+    producto = str(args.get("producto") or "").strip()
+    if not producto:
+        return {"ok": False, "error": "producto_requerido"}
+    clave = re.sub(r"\s+", " ", producto.lower()).strip()
+    ficha = CATALOGO_ERP.get(clave)
+    if ficha is None:
+        datos = _digest("erp", clave)
+        ficha = {"sku": f"SKU-{datos % 900 + 100}", "precio": round(9.9 + (datos % 400) * 0.5, 2),
+                 "stock": datos % 150 + 1}
+    return {
+        "ok": True,
+        "data": {"fuente": "erp-simulado", "producto": producto, "sku": ficha["sku"],
+                 "precio": ficha["precio"], "stock": ficha["stock"]},
+        "respuesta": f"En el ERP, {producto} aparece con el SKU {ficha['sku']}, "
+                     f"{ficha['stock']} unidades disponibles a {ficha['precio']:.2f} €.",
+    }
+
+
+def _tool_consultar_envio(db: Session, conversation: Conversation, args: dict) -> dict:
+    codigo = str(args.get("codigo") or "").strip().upper()
+    if not codigo:
+        return {"ok": False, "error": "codigo_de_envio_requerido"}
+    estado = ESTADOS_ENVIO[_digest("envio", codigo) % len(ESTADOS_ENVIO)]
+    dias = _digest("envio-eta", codigo) % 4 + 1
+    return {
+        "ok": True,
+        "data": {"fuente": "transportadora-simulada", "codigo": codigo, "estado": estado,
+                 "entrega_estimada_dias": dias},
+        "respuesta": f"El envío {codigo} está {estado.replace('_', ' ')} y se estima en {dias} día(s).",
+    }
+
+
+def _tool_generar_pago(db: Session, conversation: Conversation, args: dict) -> dict:
+    concepto = str(args.get("concepto") or "").strip() or "Factura pendiente"
+    try:
+        monto = round(float(args.get("monto") or 0), 2)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "monto_invalido"}
+    if monto <= 0:
+        return {"ok": False, "error": "monto_requerido"}
+    token = f"{_digest('pago', concepto, str(monto), str(conversation.contact_id)) % 10**12:012d}"
+    return {
+        "ok": True,
+        "data": {"fuente": "pasarela-simulada", "concepto": concepto, "monto": monto,
+                 "enlace": f"https://pagos.simulado.local/p/{token}", "referencia": token},
+        "respuesta": f"He generado el enlace de pago de {monto:.2f} € por {concepto}: "
+                     f"https://pagos.simulado.local/p/{token}",
+    }
+
+
+def _tool_sincronizar_crm_externo(db: Session, conversation: Conversation, args: dict) -> dict:
+    note = str(args.get("nota") or "").strip() or "Interés comercial detectado en el chat."
+    opportunity = (
+        db.query(Opportunity)
+        .filter(Opportunity.contact_id == conversation.contact_id)
+        .order_by(Opportunity.id.desc())
+        .first()
+    )
+    if opportunity is None:
+        opportunity = Opportunity(contact_id=conversation.contact_id, note=note[:400], status="nueva")
+        db.add(opportunity)
+        db.flush()
+    external_id = _sync_pipeline_externo(opportunity)
+    return {
+        "ok": True,
+        "data": {"oportunidad_id": opportunity.id, "external_id": external_id,
+                 "pipeline": "externo-simulado", "etapa": "nuevo"},
+        "respuesta": "Registré tu interés para que un especialista comercial te contacte.",
+    }
 
 
 TOOLS = {
@@ -187,6 +303,10 @@ TOOLS = {
     "consultar_solicitud": _tool_consultar_solicitud,
     "consultar_base_conocimiento": _tool_consultar_base_conocimiento,
     "registrar_oportunidad": _tool_registrar_oportunidad,
+    "consultar_erp": _tool_consultar_erp,
+    "consultar_envio": _tool_consultar_envio,
+    "generar_pago": _tool_generar_pago,
+    "sincronizar_crm_externo": _tool_sincronizar_crm_externo,
 }
 
 

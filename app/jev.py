@@ -19,8 +19,9 @@ INTENTS = (
 )
 CATEGORIES = ("postventa", "soporte", "ventas", "general")
 PRIORITIES = ("alta", "media", "baja")
-REQUEST_TYPES = ("consulta", "accion", "reclamo", "venta", "soporte", "seguimiento", "saludo")
-AGENTS = ("soporte", "ventas", "ejecutor", "humano")
+REQUEST_TYPES = ("consulta", "accion", "reclamo", "venta", "soporte", "seguimiento", "saludo",
+                 "no_consulta")
+AGENTS = ("soporte", "ventas", "ejecutor", "humano", "ninguno")
 ENTITY_KEYS = ("codigo_pedido", "email", "telefono", "empresa", "producto")
 
 ESCALATE_INTENTS = {"queja", "cancelacion", "dato_sensible", "solicita_humano"}
@@ -48,6 +49,9 @@ Reglas:
 - Usa "agente_sugerido": "ejecutor" para pedidos, datos de contacto o solicitudes concretas;
   "ventas" para precios, planes o demos; "soporte" para dudas y problemas técnicos;
   "humano" si el caso requiere autorización o es sensible.
+- Usa "tipo_solicitud": "no_consulta" y "agente_sugerido": "ninguno" cuando el mensaje no sea
+  una consulta ni un reclamo: spam, publicidad no solicitada, phishing, cadenas o avisos
+  automáticos. Elige la intención que mejor describa el contenido sin forzar una consulta.
 - Baja la confianza si el mensaje es ambiguo, incompleto o mezcla varias intenciones.
 - Extrae en "entidades" solo lo que aparezca literalmente en el mensaje."""
 
@@ -114,6 +118,10 @@ def escalation_policy(classification: dict, clef_probability_threshold: float | 
     persona?" decide el escalado; el umbral se puede mover para calibrarlo. `None` usa
     `settings.clef_escalation_probability`.
     """
+    # Lo que no es una consulta ni un reclamo (spam/publicidad/avisos) no se responde
+    # ni se escala a un humano.
+    if classification.get("tipo_solicitud") == "no_consulta":
+        return False
     probability = classification.get("probabilidad_escalado")
     if probability is not None:
         threshold = (settings.clef_escalation_probability
@@ -174,10 +182,21 @@ _KEYWORDS: dict[str, tuple[str, str, tuple[str, ...]]] = {
 _SENSITIVE = ("numero de tarjeta", "tarjeta de credito", "numero de cuenta", "datos personales",
               "compartir mi contrasena", "mi contrasena es", "rfc", "cedula")
 _HUMAN = ("humano", "persona real", "agente humano", "supervisor", "operador", "atencion humana")
+_SPAM = (
+    "ganaste", "premio", "loteria", "bitcoin", "criptomoneda", "prestamo",
+    "haz clic", "haga clic", "verifica tu cuenta", "cuenta suspendida",
+    "herencia", "trabajo desde casa", "dinero facil", "inversion garantizada",
+    "casino", "apuesta", "viagra", "phishing", "seo gratis", "reclama tu",
+)
 
 
 def heuristic_classify(text: str) -> dict:
     clean = normalize(text)
+    if any(word in clean for word in _SPAM):
+        return {"intent": "consulta_general", "category": "general", "priority": "baja",
+                "tipo_solicitud": "no_consulta", "confidence": 0.9, "agente_sugerido": "ninguno",
+                "requiere_autorizacion": False, "entidades": {},
+                "razon": "no es consulta ni reclamo: spam o publicidad"}
     if any(word in clean for word in _SENSITIVE):
         return {"intent": "dato_sensible", "category": "general", "priority": "alta",
                 "tipo_solicitud": "reclamo", "confidence": 0.93, "agente_sugerido": "humano",

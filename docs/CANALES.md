@@ -184,7 +184,9 @@ mismo hilo. `thread_id` se envía además como `threadId` de la API de Gmail. La
 
 | Variable | Obligatoria | Uso |
 |---|---|---|
-| `GMAIL_TOKEN` | Sí, para enviar y para leer el historial | Token OAuth 2.0 con *scope* `gmail.modify` |
+| `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` | Recomendado | OAuth con refresco automático del access token; ver `docs/GMAIL_SETUP.md` |
+| `GMAIL_TOKEN` | Alternativa | Access token OAuth estático con *scope* `gmail.modify` (alternativa si no hay refresh) |
+| `GMAIL_TOPIC` | Para `users.watch` | `projects/<proyecto>/topics/gmail-push` |
 | `GMAIL_TEST_TO` | Solo para la comprobación en vivo | Correo que recibe el mensaje de prueba |
 
 ### Probarlo
@@ -199,11 +201,10 @@ GMAIL_TOKEN=... GMAIL_TEST_TO=cliente@example.com python3 scripts/check_channels
 
 ### Pendiente de Gmail
 
-- Renovar el `watch` cada 7 días o menos: la API de Gmail deja de entregar notificaciones.
+- Renovar el `watch` cada 7 días o menos (`scripts/gmail_oauth_setup.py --watch-only --topic ...`): la API de Gmail deja de entregar notificaciones.
 - La sincronización de respaldo usa `q=in:inbox&maxResults=5`: al arrancar en frío se
-  relecten los últimos correos de la bandeja, no solo el que sirvió de aviso.
+  releen los últimos correos de la bandeja, no solo el que sirvió de aviso.
 - Validar la autenticación de la suscripción push de Pub/Sub (token OIDC del suscriptor).
-- Renovar el `GMAIL_TOKEN` OAuth cuando caduque: hoy es un token estático sin refresh.
 - Responder con `Cc`/`Bcc` y adjuntos; la plantilla actual solo admite `To` y cuerpo de texto.
 
 ---
