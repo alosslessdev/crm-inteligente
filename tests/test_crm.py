@@ -108,6 +108,29 @@ def test_extract_json_tolerates_noise():
         extract_json("sin json aquí")
 
 
+def test_chat_accepts_selected_contact(client: TestClient):
+    token = client.post("/api/auth/login", json={"email": "admin@crm.demo", "password": "demo1234"}).json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    created = client.post("/api/contacts", headers=headers, json={
+        "name": "Cliente Picker", "email": "picker@example.com", "channels": ["email"],
+    })
+    assert created.status_code == 201, created.text
+    contact_id = created.json()["id"]
+    data = client.post("/api/chat", json={
+        "text": "¿Cuál es el horario de atención?", "contact_id": contact_id, "channel": "web",
+    }).json()
+    assert data["conversation_id"]
+    with SessionLocal() as db:
+        conversation = db.get(Conversation, data["conversation_id"])
+        assert conversation.contact_id == contact_id
+        contact = db.get(Contact, contact_id)
+        assert "web" in contact.channels
+    missing = client.post("/api/chat", json={
+        "text": "Hola", "contact_id": 99999999, "channel": "web",
+    })
+    assert missing.status_code == 404
+
+
 def test_sales_agent_registers_opportunity(client: TestClient):
     response = client.post("/api/chat", json={
         "text": "¿Cuánto cuesta el plan Pro?", "name": "Cliente Nuevo",

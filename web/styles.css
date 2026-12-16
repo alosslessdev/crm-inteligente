@@ -97,3 +97,6 @@ code{background:#0f141b;padding:1px 4px;border-radius:4px;color:#9dc1ff}
 .sla-overdue{color:var(--error)}
 .sla-broken{display:inline-block;font-size:11px;font-weight:700;color:var(--error);border:1px solid var(--error);border-radius:10px;padding:2px 8px}
 .queue-open{white-space:nowrap;padding:7px 10px;font-size:12px}
+.chat-contact-field{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}
+.chat-form select:disabled,.chat-form input:disabled{opacity:.65;cursor:not-allowed}
+.primary:disabled{opacity:.5;cursor:not-allowed;filter:none}

@@ -35,10 +35,10 @@ HMAC firmado en cabecera `Authorization: Bearer <token>` (excepto endpoints púb
 
 ### POST /api/chat
 - Auth: ninguna (chat web público).
-- Body: `ChatIn`: `{"text": str, "name"?: str, "email"?: str, "channel"?: str (default web), "conversation_id"?: int}`.
+- Body: `ChatIn`: `{"text": str, "name"?: str, "email"?: str, "contact_id"?: int, "channel"?: str (default web), "conversation_id"?: int}`. Si `contact_id` viene informado se usa ese contacto existente (y se añade el canal); si no, se resuelve por `name`/`email`/detalles.
 - Respuesta 200 (sync): resultado de `process_inbound` + `ws_ticket`.
 - Respuesta 200 (cola): `{"queued": True, "conversation_id": int, "ws_ticket": str}`.
-- Errores: 400 mensaje vacío; 404 conversación no encontrada.
+- Errores: 400 mensaje vacío; 404 conversación o contacto no encontrado.
 
 ### GET /api/channels/{channel}/webhook
 - Auth: ninguna (verificación del proveedor).
