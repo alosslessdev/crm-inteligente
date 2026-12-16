@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import random
 import sys
 import time
 from pathlib import Path
@@ -44,6 +45,45 @@ USER_NUMBER = os.getenv("WA_USER_NUMBER", "50763140303")
 OK = "\033[32mOK\033[0m"
 FAIL = "\033[31mFALLO\033[0m"
 
+# Consultas reales: el texto enviado es indistinguible de uno de un cliente.
+# Se varyan el saludo, la redacción y la despedida para que cada ejecución sea distinta.
+SALUDOS = ["Hola", "Buenas tardes", "Buenos días", "Hola buen día", "Buenas", "Qué tal"]
+DESPEDIDAS = ["Gracias", "Muchas gracias", "Saludos", "Gracias de antemano", "Un saludo"]
+PREGUNTAS = [
+    "¿cuál es el horario de atención?",
+    "¿cuál es el horario de atención en días hábiles?",
+    "¿el plan Pro incluye soporte prioritario?",
+    "¿el plan Pro incluye soporte prioritario y consultas ilimitadas?",
+    "¿cuánto cuesta el plan Pro?",
+    "¿cuánto cuesta el plan Pro al año?",
+    "necesito saber el estado de mi pedido PED-1042",
+    "¿en qué estado está mi pedido PED-1042?",
+    "¿cuál es la política de devoluciones?",
+    "¿cuántos días tengo para devolver un producto?",
+    "¿puedo cambiar el correo electrónico de mi cuenta?",
+    "¿puedo actualizar el teléfono de mi contacto?",
+]
+
+
+def build_message() -> str:
+    """Compone una consulta natural, variando el saludo y la despedida."""
+    saludo = random.choice(SALUDOS)
+    pregunta = random.choice(PREGUNTAS)
+    despedida = random.choice(DESPEDIDAS)
+    partes = [f"{saludo},"]
+    if random.random() < 0.4:
+        partes.append(random.choice([
+            "tengo una duda:",
+            "me quedó una duda:",
+            "necesito una aclaración:",
+            "quisiera saber:",
+            "me gustaría saber:",
+        ]))
+    partes.append(pregunta)
+    if random.random() < 0.7:
+        partes.append(despedida)
+    return " ".join(partes)
+
 
 def check(label: str, condition: bool, detail: str = "") -> bool:
     print(f"[{OK if condition else FAIL}] {label}" + (f" — {detail}" if detail else ""))
@@ -62,14 +102,19 @@ def send_via_bridge(url: str, to: str, text: str) -> dict:
     return response.json()
 
 
-def wait_for_conversation(marker: str, timeout: float) -> tuple[Conversation | None, list[Message]]:
-    """Espera a que el CRM registre el mensaje entrante que lleva la marca única."""
+def wait_for_conversation(provider_message_id: str, timeout: float) -> tuple[Conversation | None, list[Message]]:
+    """Espera a que el CRM registre el mensaje entrante identificado por su id de WhatsApp.
+
+    Se identifica por `provider_message_id` (el id que devuelve WhatsApp) para que el texto
+    enviado sea el de una consulta real, sin marcas de prueba.
+    """
     deadline = time.time() + timeout
     while time.time() < deadline:
         with SessionLocal() as db:
             inbound = (
                 db.query(Message)
-                .filter(Message.direction == "entrante", Message.text.ilike(f"%{marker}%"))
+                .filter(Message.direction == "entrante",
+                        Message.provider_message_id == provider_message_id)
                 .order_by(Message.id.desc())
                 .first()
             )
@@ -89,11 +134,10 @@ def wait_for_conversation(marker: str, timeout: float) -> tuple[Conversation | N
 def main() -> int:
     parser = argparse.ArgumentParser(description="Prueba end-to-end de WhatsApp (usuario -> CRM)")
     parser.add_argument("--timeout", type=float, default=60.0, help="Segundos de espera del CRM")
-    parser.add_argument("--text", default="", help="Mensaje de prueba (por defecto, uno con marca)")
+    parser.add_argument("--text", default="", help="Consulta de prueba (por defecto, una al azar)")
     args = parser.parse_args()
 
-    marker = f"[e2e {int(time.time())}]"
-    text = args.text or f"Hola, ¿cuál es el horario de atención? {marker}"
+    text = args.text or build_message()
     print(f"CRM      : {CRM_URL}")
     print(f"Puente   : {BRIDGE_URL} (CRM) · {BRIDGE_USER_URL} (usuario)")
     print(f"Números  : usuario {USER_NUMBER} -> CRM {CRM_NUMBER}")
@@ -123,7 +167,7 @@ def main() -> int:
     failures += not check("mensaje enviado por la sesión del usuario",
                           bool(sent.get("ok")), f"id={sent.get('id')}")
 
-    conversation, messages = wait_for_conversation(marker, args.timeout)
+    conversation, messages = wait_for_conversation(str(sent.get("id") or ""), args.timeout)
     if conversation is None:
         check("el CRM recibió el mensaje", False, f"sin conversación en {args.timeout:.0f}s")
         return 1
