@@ -14,6 +14,7 @@
 | `entrega/documentacion` | #7 | Guía de entrega, specs, AI log, CHANGELOG, presentación |
 | `feature/opencode-jev-pptx` | #12 | JEV con motor opencode independiente de `AGENT_ENGINE`, presentación editable PPTX y documentación actualizada |
 | `fix/tunnel-pinggy` | #13 | Túnel Gmail con Pinggy (puerto 443), supervisor con reconexión y actualización automática de Pub/Sub; correo real verificado |
+| `fix/tunnel-ngrok` | #14 | Túnel principal de Gmail con ngrok y supervisor que actualiza automáticamente el endpoint Push; correo real verificado |
 
 ## Entregables
 
@@ -22,7 +23,7 @@
 | Repositorio Git con uso de branch | `git branch -a`; ramas de la tabla anterior; merge commits de cada PR | ✅ |
 | Issues | GitHub Issues #1–#6 y #8 (todos cerrados; tabla siguiente) | ✅ |
 | Commits identificables (humano / Agente) | Merge commits de PRs por `alosslessdev` (humano); commits de desarrollo con mensajes convencionales (`feat:`, `fix:`, `test:`, `docs:`) y autoría registrada en `CHANGELOG.md`, `AI_DEVELOPMENT_LOG.md` y `docs/SPECS/ai-log.md` | ✅ |
-| PRs / Equivalente | PRs #7, #9, #10, #11, #12 y #13 integrados en `main` | ✅ |
+| PRs / Equivalente | PRs #7, #9, #10, #11, #12, #13 y #14 integrados en `main` | ✅ |
 | Pruebas automatizadas | `tests/` (pytest), CI GitHub Actions (Python 3.11 y 3.12), `scripts/evaluate_jev.py`, `scripts/check_channels.py --dry-run`, `scripts/gmail_pull_bridge.py`, `scripts/check_whatsapp_e2e.py` y `tests/test_infra.py` contra PostgreSQL/Redis reales | ✅ |
 | Historial de cambios | `CHANGELOG.md` + `git log --oneline --decorate` | ✅ |
 | Pruebas unitarias | `python3 -m pytest -q` → **117 passed, 7 skipped** (los 7 omitidos son integración/infra opt-in con `CRM_INFRA=1` o `JEV_INTEGRATION=1`) | ✅ |
@@ -57,6 +58,8 @@
 | #11 | fix(ci): compatibilidad Python 3.11 en evaluate_jev | agente | mergeado |
 | #12 | feat(jev): opencode como motor activo de JEV y presentación PPTX | agente | mergeado |
 | #13 | fix(gmail): túnel Pinggy por puerto 443 con supervisor y verificación de correo real | agente | mergeado |
+| #14 | fix(gmail): túnel ngrok con supervisor y endpoint Push actualizado automáticamente | agente | mergeado |
+
 
 
 ## Qué se implementó (resumen)

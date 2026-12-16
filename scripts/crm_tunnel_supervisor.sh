@@ -1,13 +1,15 @@
 #!/bin/bash
-# Mantiene un túnel HTTPS (Pinggy por el puerto 443) hacia el CRM local y actualiza
-# el endpoint Push de la suscripción de Gmail cuando cambia la URL (Pinggy gratuito
-# renueva la URL al reconectar cada 60 minutos).
+# Mantiene un túnel HTTPS con ngrok hacia el CRM local y actualiza el endpoint Push de
+# la suscripción de Gmail cuando cambia la URL pública (ngrok gratuito la asigna al iniciar).
 set -u
 
 LOG=/tmp/crm-tunnel-supervisor.log
+NGROK_LOG=/tmp/ngrok-agent.log
 URLFILE=/tmp/tunnel-current-url
 COMPAT_URLFILE=/tmp/lhr-current-url
 GCLOUD=/home/asdf/google-cloud-sdk/bin/gcloud
+NGROK=/home/asdf/.local/bin/ngrok
+API=http://127.0.0.1:4040/api/tunnels
 PROJECT=crm-inteligente-2026
 SUB=gmail-push-sub
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
@@ -32,32 +34,31 @@ child=""
 cleanup() {
   if [ -n "$child" ] && kill -0 "$child" 2>/dev/null; then
     kill "$child" 2>/dev/null
+    wait "$child" 2>/dev/null || true
   fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'cleanup; exit 0' INT TERM
 
 while true; do
   : > "$LOG"
-  echo "[supervisor] starting pinggy tunnel $(date -Is)" | tee -a "$LOG"
-  ssh -T -p 443 \
-    -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-    -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
-    -o ExitOnForwardFailure=yes -o ConnectTimeout=15 \
-    -R 0:127.0.0.1:8000 a.pinggy.io >> "$LOG" 2>&1 &
+  : > "$NGROK_LOG"
+  echo "[supervisor] starting ngrok tunnel $(date -Is)" | tee -a "$LOG"
+  "$NGROK" http 8000 --log stdout --log-format logfmt --log-level info > "$NGROK_LOG" 2>&1 &
   child=$!
   published=""
   attempted=""
   while kill -0 "$child" 2>/dev/null; do
-    raw=$(grep -oE 'https://[a-z0-9-]+\.(free\.pinggy\.net|run\.pinggy-free\.link)' "$LOG" 2>/dev/null || true)
-    candidate=$(printf '%s\n' "$raw" | grep -m1 'free\.pinggy\.net' || true)
-    if [ -z "$candidate" ]; then
-      candidate=$(printf '%s\n' "$raw" | head -1 || true)
-    fi
-    if [ -n "$candidate" ] && [ "$candidate" != "$published" ] && [ "$candidate" != "$attempted" ]; then
-      attempted="$candidate"
+    url=$(curl -sS -m 3 "$API" 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(next((t.get('public_url','') for t in d.get('tunnels',[]) if str(t.get('public_url','')).startswith('https://')), ''))" 2>/dev/null || true)
+    case "$url" in
+      https://*) ;;
+      *) url="" ;;
+    esac
+    if [ -n "$url" ] && [ "$url" != "$published" ] && [ "$url" != "$attempted" ]; then
+      attempted="$url"
       ok=0
-      for _ in $(seq 1 15); do
-        code=$(curl -sS -m 8 -o /dev/null -w '%{http_code}' "$candidate/api/health" 2>/dev/null || true)
+      for _ in $(seq 1 10); do
+        code=$(curl -sS -m 8 -o /dev/null -w '%{http_code}' "$url/api/health" 2>/dev/null || true)
         if [ "$code" = "200" ]; then
           ok=1
           break
@@ -65,15 +66,16 @@ while true; do
         sleep 2
       done
       if [ "$ok" = "1" ]; then
-        if publish_url "$candidate"; then
-          published="$candidate"
+        if publish_url "$url"; then
+          published="$url"
         fi
       else
-        echo "[supervisor] candidate health failed: $candidate" | tee -a "$LOG"
+        echo "[supervisor] candidate health failed: $url" | tee -a "$LOG"
       fi
     fi
     sleep 2
   done
-  echo "[supervisor] ssh exited at $(date -Is); reconnecting in 5s" | tee -a "$LOG"
+  echo "[supervisor] ngrok exited at $(date -Is); reconnecting in 5s" | tee -a "$LOG"
+  wait "$child" 2>/dev/null || true
   sleep 5
 done

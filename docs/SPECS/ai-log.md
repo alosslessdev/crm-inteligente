@@ -160,3 +160,14 @@ Cada entrada debe indicar modelo, tarea delegada, resultado y verificación.
 - Verificación: `python3 -m pytest -q` → **117 passed, 7 skipped**; 4 mensajes reales vía webhook
   y cola Redis (pedido, queja, spam, cotización) con `source=opencode`; `/api/health` reporta
   `jev.motor=opencode`; PPTX de 5 láminas convertido y revisado con LibreOffice.
+
+### 2026-12-16 — Túnel de Gmail: Pinggy → ngrok (red móvil)
+- Contexto: `localhost.run` dejó de responder por el puerto 22; el quick tunnel de Cloudflare
+  (`trycloudflare.com`) no publicó DNS de forma fiable ni con datos móviles.
+- Solución: `scripts/crm_tunnel_supervisor.sh` levanta `ngrok http 8000`, consulta la API local
+  de ngrok, valida `/api/health`, actualiza `pushEndpoint` de `gmail-push-sub` y escribe la URL
+  vigente en `/tmp/tunnel-current-url`. El supervisor de Pinggy queda como respaldo en
+  `scripts/pinggy_tunnel_supervisor.sh`.
+- Verificación: correo real `ppaanncchhoo507@gmail.com → timesearchinquiries@gmail.com`
+  (“Consulta de horario”) entregado por Pub/Sub a la URL de ngrok → HTTP 200; JEV
+  `consulta_general` 0.93 (`source=opencode`); respuesta en el mismo hilo (2 mensajes).

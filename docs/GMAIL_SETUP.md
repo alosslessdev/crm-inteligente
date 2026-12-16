@@ -84,23 +84,28 @@ La suscripción `gmail-push-sub` apunta al endpoint Push vigente, que se consult
 ```
 
 La URL la mantiene el servicio de usuario `crm-tunnel.service` (systemd + linger), ejecutando
-`scripts/crm_tunnel_supervisor.sh`. El túnel usa **Pinggy por el puerto 443**
-(`ssh -T -p 443 -R 0:127.0.0.1:8000 a.pinggy.io`), porque `localhost.run` dejó de responder en
-su puerto 22 (`No route to host`) y el Push quedaba en 502. Cada sesión gratuita de Pinggy dura
-60 minutos y al reconectar cambia el subdominio: el supervisor espera a que la nueva URL
-responda `200` en `/api/health`, **actualiza automáticamente** `pushEndpoint` con `gcloud pubsub
-subscriptions modify-push-config` y escribe la URL vigente en `/tmp/tunnel-current-url` (y en
-`/tmp/lhr-current-url` por compatibilidad). Es un túnel temporal de demo: si el servicio no está
-activo o no hay red, los mensajes quedan retenidos en la suscripción (ack deadline 60 s) y se
-pueden recuperar con Pull.
+`scripts/crm_tunnel_supervisor.sh` con **ngrok** (`ngrok http 8000`). El authtoken de ngrok está
+en `~/.config/ngrok/ngrok.yml` (permisos 600, fuera del repo). El supervisor consulta la API
+local de ngrok (`http://127.0.0.1:4040/api/tunnels`), espera a que la URL pública responda `200`
+en `/api/health`, **actualiza automáticamente** `pushEndpoint` con `gcloud pubsub subscriptions
+modify-push-config` y escribe la URL vigente en `/tmp/tunnel-current-url` (y en
+`/tmp/lhr-current-url` por compatibilidad). Si ngrok reinicia o cambia la URL, el bucle actualiza
+el endpoint de nuevo.
+
+Fallback: `scripts/pinggy_tunnel_supervisor.sh` usa Pinggy por el puerto 443 (útil si `localhost.run`
+vuelve a fallar, como ocurrió cuando cerró su puerto 22, o si ngrok no está disponible). En ambos
+casos es un túnel temporal de demo: si el servicio no está activo o no hay red, los mensajes
+quedan retenidos en la suscripción (ack deadline 60 s) y se pueden recuperar con Pull.
 
 Verificado el 2026-12-16: un correo real de `ppaanncchhoo507@gmail.com` a
-`timesearchinquiries@gmail.com` llegó por Pub/Sub Push al webhook en la URL de Pinggy, JEV lo
-clasificó con `source=opencode` (`consulta_general`, confianza 0.96) y el CRM respondió en el
-mismo hilo (`In-Reply-To`/`References`). Además se mató la sesión SSH a propósito: el supervisor
-reconectó, actualizó el endpoint y Pub/Sub volvió a entregar `200 OK`.
+`timesearchinquiries@gmail.com` llegó por Pub/Sub Push al webhook a través del túnel de ngrok,
+JEV lo clasificó con `source=opencode` (`consulta_general`, confianza 0.93) y el CRM respondió en
+el mismo hilo (`In-Reply-To`/`References`). También se verificó el health por la URL pública
+(`200`) y la entrega de Pub/Sub por el endpoint actualizado.
 
-Logs: `journalctl --user -u crm-tunnel -n 30 --no-pager` y `/tmp/crm-tunnel-supervisor.log`.
+Logs: `journalctl --user -u crm-tunnel -n 30 --no-pager`, `/tmp/crm-tunnel-supervisor.log` y
+`/tmp/ngrok-agent.log`.
+
 
 
 ### Opción B — Pull (sin túnel ni URL pública)
