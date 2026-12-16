@@ -21,6 +21,14 @@ Formato: **Dado** / **Cuando** / **Entonces**, con referencia a las pruebas que 
 - Dado un mensaje que pide humano, cuando se clasifica, entonces intent es `solicita_humano`
   y agente `humano`. Cubierto por `test_heuristic_fallback_rules`.
 
+- Dado `JEV_ENGINE=opencode` y `AGENT_ENGINE=openai`, cuando JEV clasifica un mensaje, entonces la
+  llamada al proveedor usa `engine="opencode"` y el resultado tiene `source="opencode"` (no usa el
+  motor de los agentes). Cubierto por `test_jev_uses_jev_engine_even_if_agents_use_another`.
+- En ejecución (2026-12-16): `/api/health` reporta `jev.motor=opencode` y
+  `JEV_MODEL=opencode/deepseek-v4.1-flash-free`; 4 mensajes reales por webhook y cola Redis
+  (pedido, queja, spam y cotización) se clasificaron con `source=opencode`, sin
+  `fallback_heuristico` ni llamadas a `:8081`, con `clef-server` detenido.
+
 ## Agentes y herramientas
 
 - Dado un mensaje de cotización, cuando lo atiende el agente de ventas, entonces registra una
@@ -198,3 +206,13 @@ Formato: **Dado** / **Cuando** / **Entonces**, con referencia a las pruebas que 
 
 - La suite corre en GitHub Actions sobre Python 3.11 y 3.12; `scripts/evaluate_jev.py` evita
   sintaxis incompatible con 3.11 (PR #11). Estado: verde en `main`.
+- Suite local (2026-12-16): `python3 -m pytest -q` → **117 passed, 7 skipped**, incluido el test
+  de enrutado de JEV con `JEV_ENGINE` independiente de `AGENT_ENGINE`.
+
+## Presentación editable
+
+- `docs/PRESENTACION.pptx` contiene 5 láminas A4 horizontal equivalentes a
+  `docs/presentacion.html` y `docs/PRESENTACION.pdf`, editables en PowerPoint/LibreOffice, con
+  notas del orador y el diagrama de arquitectura en formas nativas. Verificado abriéndolo con
+  `python-pptx` y renderizándolo con LibreOffice.
+

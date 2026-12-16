@@ -8,6 +8,12 @@ interpretar cada métrica que produce y cómo ampliar el conjunto de datos etiqu
 - Script de línea de comandos: `scripts/evaluate_jev.py`
 - Pruebas: `tests/test_evaluation.py`
 
+> **Motor evaluado (nota 2026-12-16)**: las métricas de referencia de
+> `reports/jev_evaluation_clef.json` se obtuvieron con **Clef-Flash 9B local**
+> (`JEV_ENGINE=clef`). El motor por defecto en ejecución es **opencode**
+> (`opencode/deepseek-v4.1-flash-free`), que habla el mismo contrato JSON; para medirlo:
+> `python3 scripts/evaluate_jev.py --engine opencode`.
+
 ---
 
 ## 1. Cómo ejecutar el evaluador

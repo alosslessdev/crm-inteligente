@@ -37,3 +37,6 @@ Registro de hitos del repositorio (detalle completo: `git log --oneline --decora
 | 171f8ef | Presentación de 5 láminas (HTML, PDF y guion) | humano |
 | 63f1ecc | Ajuste de la presentación (SVG intermedio no usado) | humano |
 | (PR #7) | Entrega actualizada: checklist, specs, AI log, diagrama y presentación con el estado final | humano + agente |
+| 6aec88d | JEV: `complete(..., engine=...)` respeta `JEV_ENGINE` aunque los agentes usen `AGENT_ENGINE=openai` | agente |
+| (PR #12) | Presentación editable `docs/PRESENTACION.pptx` (5 láminas A4) y documentación actualizada para el motor opencode | agente |
+

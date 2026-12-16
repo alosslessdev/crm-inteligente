@@ -45,10 +45,14 @@ JEV clasifica cada mensaje con un modelo. Hay cuatro motores, elegibles con `JEV
 
 | Motor | Qué usa | Cuándo |
 |---|---|---|
-| `clef` | API **Jev/SystemOne** (`POST /v1/systemone`): modelos de decisión de Cloudflare (Clef, Clef-Flash) que devuelven probabilidades por opción, sin generar texto | Clasificación por decisiones, con salida estructurada y verificable |
-| `opencode` | CLI headless de opencode con el modelo configurado | Motor por defecto cuando hay cuota del proveedor |
+| `clef` | API **Jev/SystemOne** (`POST /v1/systemone`): modelos de decisión de Cloudflare (Clef, Clef-Flash) que devuelven probabilidades por opción, sin generar texto | Opcional: inferencia local/offline y evaluación calibrada del umbral `noul` (consume GPU/batería) |
+| `opencode` | CLI headless de opencode con el modelo configurado | **Motor por defecto** (`opencode/deepseek-v4.1-flash-free`), sin GPU local |
 | `openai` | Cualquier API compatible con OpenAI (Ollama, vLLM…) | Inferencia local con modelos generativos |
 | `heuristico` | Reglas por palabras clave | Pruebas deterministas; nunca se presenta como JEV |
+
+`JEV_ENGINE` rige únicamente al clasificador JEV: `llm_provider.complete/complete_json` aceptan un
+`engine` explícito y `jev.classify` pasa `settings.jev_engine`, de modo que `JEV_ENGINE=opencode`
+coexiste con `AGENT_ENGINE=openai` (Ollama) sin que JEV use el motor de los agentes.
 
 Con el motor `clef`, `app/jev_client.py` traduce la taxonomía del CRM a preguntas tipadas
 (`choice` para intención, categoría, tipo de solicitud y agente; `score` para la prioridad;
@@ -73,7 +77,7 @@ clasifica pero no extrae.
 Si el motor falla, la clasificación cae al respaldo determinístico y queda marcada como
 `fallback_heuristico`: nunca se presenta como JEV.
 
-### Motor local: Cloudflare Clef
+### Motor local: Cloudflare Clef (opcional)
 
 Clef (27B) y Clef-Flash (9B) son modelos de decisión: reciben el estado y un esquema de
 preguntas tipadas y devuelven probabilidades, sin generar texto. Se sirven en local con
@@ -92,8 +96,10 @@ persona?»). El barrido sobre las 40 muestras etiquetadas sitúa el segundo en u
 0.65 y 0.95 (precisión 0.80, recall 1.00, accuracy 0.85), por eso 0.7 es el valor por defecto.
 
 Los agentes ejecutores sí necesitan un modelo generativo, así que los motores se separan:
-`JEV_ENGINE=clef` clasifica y `AGENT_ENGINE=openai` (por ejemplo Ollama local) elige
-herramientas y redacta.
+`JEV_ENGINE` elige el clasificador (`opencode` por defecto o `clef` si se requiere local) y
+`AGENT_ENGINE` el de los agentes (por ejemplo `openai` con Ollama local). El servicio
+`clef-server` puede quedar detenido mientras JEV use `opencode`.
+
 
 ## Agentes ejecutores con herramientas
 

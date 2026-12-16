@@ -18,7 +18,9 @@ y diagrama final en [`docs/ARQUITECTURA.mmd`](../ARQUITECTURA.mmd).
 
 - `crm-server` (puerto 8000): gateway REST + WebSocket, dashboard y API del agente.
 - `crm-worker` (sin puerto): consume la cola Redis y ejecuta JEV + agentes.
-- `clef-server` (puerto 8081): Clef-Flash 9B local (Jev/SystemOne).
+- `clef-server` (puerto 8081, **opcional**): Clef-Flash 9B local (Jev/SystemOne). Solo se usa con
+  `JEV_ENGINE=clef`; por defecto JEV usa `opencode` y `clef-server` puede quedar detenido para no
+  consumir GPU/batería.
 - Ollama (puerto 11434): embeddings y modelo de los agentes.
 - PostgreSQL + pgvector (puerto 5432): datos del CRM y vectores.
 - Redis (puerto 6379): cola de trabajos y bus de eventos.
@@ -33,7 +35,7 @@ y diagrama final en [`docs/ARQUITECTURA.mmd`](../ARQUITECTURA.mmd).
 | Proceso | Puerto | Función |
 |---|---|---|
 | crm-server | 8000 | Gateway REST + WebSocket |
-| clef-server | 8081 | Clef-Flash 9B local |
+| clef-server | 8081 | Clef-Flash 9B local (opcional; solo con `JEV_ENGINE=clef`) |
 | wa-bridge | 8091 | Puente Baileys del CRM (QR) |
 | wa-bridge-user | 8092 | Puente Baileys de usuario simulado (opcional) |
 | Ollama | 11434 | Embeddings y modelo de agentes |
@@ -44,11 +46,13 @@ y diagrama final en [`docs/ARQUITECTURA.mmd`](../ARQUITECTURA.mmd).
 ## Stack
 
 - Backend: FastAPI, SQLAlchemy, PostgreSQL con pgvector o SQLite, Redis.
-- Inferencia JEV: Clef (Jev/SystemOne), opencode, API compatible OpenAI, modo heurístico.
+- Inferencia JEV: opencode (por defecto, `opencode/deepseek-v4.1-flash-free`), Clef (Jev/SystemOne,
+  opcional/local), API compatible OpenAI, modo heurístico. `JEV_ENGINE` y `AGENT_ENGINE` son
+  independientes.
 - Embeddings: Ollama (`nomic-embed-text`), API compatible OpenAI o respaldo determinista con hashing.
 - Puente WhatsApp: Node.js + `@whiskeysockets/baileys` (QR, sin app de Meta).
 - Frontend: vanilla JS servido como archivos estáticos.
-- Pruebas: pytest (`116 passed, 7 skipped`; los 7 omitidos son infraestructura/integración
+- Pruebas: pytest (`117 passed, 7 skipped`; los 7 omitidos son infraestructura/integración
   opt-in con `CRM_INFRA=1` o `JEV_INTEGRATION=1`) y CI GitHub Actions en Python 3.11/3.12.
 
 ## Diagrama final
@@ -68,11 +72,14 @@ y diagrama final en [`docs/ARQUITECTURA.mmd`](../ARQUITECTURA.mmd).
 
 ## Decisiones
 
-- **Clef para JEV**: Clef/Clef-Flash son modelos de decisión que reciben un esquema de preguntas
-  tipadas y devuelven probabilidades, sin generar texto. Esto da salida estructurada y verificable
-  para la clasificación y permite calibrar el escalado con la probabilidad de la respuesta `noul`.
-  Los agentes ejecutores sí necesitan un modelo generativo, por eso los motores se separan
-  (`JEV_ENGINE=clef` clasifica, `AGENT_ENGINE=openai` ejecuta).
+- **Motor de JEV**: `opencode` es el motor activo por defecto (CLI headless con
+  `opencode/deepseek-v4.1-flash-free`, sin usar GPU local); Clef/Clef-Flash quedan disponibles
+  como motor de decisiones opcional para inferencia local/offline y para la evaluación calibrada
+  del umbral `noul`. Los agentes ejecutores necesitan un modelo generativo, por eso los motores se
+  separan: `llm_provider.complete/complete_json` aceptan un `engine` explícito y
+  `jev.classify` pasa `settings.jev_engine`, de modo que `JEV_ENGINE=opencode` convive con
+  `AGENT_ENGINE=openai` (Ollama) sin que JEV use el motor de los agentes.
+
 - **pgvector**: permite búsqueda por similitud coseno dentro de PostgreSQL, reutilizando la misma
   base transaccional y manteniendo la interfaz `rag.retrieve(db, query, k)` idéntica al respaldo
   en SQLite (coseno en Python). `VectorType` abstrae el tipo (`vector(N)` en PostgreSQL, JSON

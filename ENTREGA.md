@@ -12,6 +12,7 @@
 | `feature/whatsapp-baileys` | #9 | Puente Baileys (QR local), reconciliado con `main` en `ce7689d` |
 | `fix/ci-python311` | #11 | Compatibilidad Python 3.11 del CLI de evaluación |
 | `entrega/documentacion` | #7 | Guía de entrega, specs, AI log, CHANGELOG, presentación |
+| `feature/opencode-jev-pptx` | #12 | JEV con motor opencode independiente de `AGENT_ENGINE`, presentación editable PPTX y documentación actualizada |
 
 ## Entregables
 
@@ -20,16 +21,16 @@
 | Repositorio Git con uso de branch | `git branch -a`; ramas de la tabla anterior; merge commits de cada PR | ✅ |
 | Issues | GitHub Issues #1–#6 y #8 (todos cerrados; tabla siguiente) | ✅ |
 | Commits identificables (humano / Agente) | Merge commits de PRs por `alosslessdev` (humano); commits de desarrollo con mensajes convencionales (`feat:`, `fix:`, `test:`, `docs:`) y autoría registrada en `CHANGELOG.md`, `AI_DEVELOPMENT_LOG.md` y `docs/SPECS/ai-log.md` | ✅ |
-| PRs / Equivalente | PRs #7, #9, #10 y #11 integrados en `main` | ✅ |
+| PRs / Equivalente | PRs #7, #9, #10, #11 y #12 integrados en `main` | ✅ |
 | Pruebas automatizadas | `tests/` (pytest), CI GitHub Actions (Python 3.11 y 3.12), `scripts/evaluate_jev.py`, `scripts/check_channels.py --dry-run`, `scripts/gmail_pull_bridge.py`, `scripts/check_whatsapp_e2e.py` y `tests/test_infra.py` contra PostgreSQL/Redis reales | ✅ |
 | Historial de cambios | `CHANGELOG.md` + `git log --oneline --decorate` | ✅ |
-| Pruebas unitarias | `python3 -m pytest -q` → **116 passed, 7 skipped** (los 7 omitidos son integración/infra opt-in con `CRM_INFRA=1` o `JEV_INTEGRATION=1`) | ✅ |
+| Pruebas unitarias | `python3 -m pytest -q` → **117 passed, 7 skipped** (los 7 omitidos son integración/infra opt-in con `CRM_INFRA=1` o `JEV_INTEGRATION=1`) | ✅ |
 | Modelo de datos | `app/db.py` + `app/migrations.py` + `docs/SPECS/data-model.md` | ✅ |
 | Diagrama de arquitectura final | `docs/ARQUITECTURA.mmd` + `docs/ARQUITECTURA.md` | ✅ |
 | README | `README.md` | ✅ |
 | AI Development Log | `AI_DEVELOPMENT_LOG.md` + `docs/SPECS/ai-log.md` | ✅ |
 | Specs | `docs/SPECS/`: `outcome.md`, `architecture.md`, `business-rules.md`, `api.md`, `acceptance-criteria.md`, `ai-log.md`, `data-model.md` | ✅ |
-| Presentación (5 láminas) | `docs/PRESENTACION.pdf`, `docs/presentacion.html`, `docs/PRESENTACION.md` | ✅ |
+| Presentación (5 láminas) | `docs/PRESENTACION.pdf`, `docs/PRESENTACION.pptx`, `docs/presentacion.html`, `docs/PRESENTACION.md` | ✅ |
 
 ## Issues y PRs
 
@@ -53,6 +54,7 @@
 | #9 | feat: WhatsApp con Baileys (puente QR local) | agente | mergeado |
 | #10 | feat(email,whatsapp): OAuth Gmail + watch INBOX/SPAM y WhatsApp con Baileys | agente | mergeado |
 | #11 | fix(ci): compatibilidad Python 3.11 en evaluate_jev | agente | mergeado |
+| #12 | feat(jev): opencode como motor activo de JEV y presentación PPTX | agente | mergeado |
 
 ## Qué se implementó (resumen)
 
@@ -60,9 +62,10 @@
   `INBOX,SPAM`, Pub/Sub Push o Pull, respuesta en el mismo hilo, filtros contra bucles/rebotes),
   WhatsApp vía Baileys (puente Node con QR, sesión del CRM y segunda sesión para simular al
   usuario; resolución LID → teléfono) y Meta Cloud API.
-- **JEV**: clasificador Clef-Flash 9B local (API Jev/SystemOne), con motores `opencode`,
-  `openai` y respaldo heurístico; `tipo_solicitud=no_consulta` (no es consulta ni reclamo) no
-  se responde.
+- **JEV**: motor seleccionable por `JEV_ENGINE` e independiente de `AGENT_ENGINE`: `opencode`
+  activo por defecto (`opencode/deepseek-v4.1-flash-free` vía CLI local, sin GPU), `clef`
+  (Clef-Flash 9B local, API Jev/SystemOne, opcional), `openai` y respaldo heurístico;
+  `tipo_solicitud=no_consulta` (no es consulta ni reclamo) no se responde.
 - **Agentes**: 10 herramientas (6 sobre el CRM + 4 externas simuladas: ERP, envíos, pagos y
   CRM externo) con auditoría en `action_logs`.
 - **Identidad del cliente entre canales**: `app/identity.py` une web, WhatsApp y correo en un
@@ -72,7 +75,8 @@
   (`/api/tickets/queue`), avisos internos (`notifications` + campanita en la UI) y
   `/ws/staff`; el humano responde por el canal del cliente y cierra con CSAT.
 - **Datos e infraestructura**: PostgreSQL 17 + pgvector (`vector(768)`), Redis (cola
-  `crm:jobs`, pub/sub, worker), Clef-Flash 9B local con GPU, Ollama para embeddings y agentes.
+  `crm:jobs`, pub/sub, worker), Clef-Flash 9B local opcional (`clef-server`, detenido por defecto
+  para no gastar GPU/batería), Ollama para embeddings y agentes.
 - **Calidad**: pytest + CI en 3.11/3.12, evaluación de JEV sobre 40 casos etiquetados, pruebas
   de contrato de canales, de infraestructura y E2E de WhatsApp.
 
@@ -80,7 +84,7 @@
 
 ```bash
 # Suite completa (sin servicios externos)
-python3 -m pytest -q                                   # 116 passed, 7 skipped
+python3 -m pytest -q                                   # 117 passed, 7 skipped
 
 # Infraestructura real (PostgreSQL + Redis) y E2E de WhatsApp con dos sesiones Baileys
 CRM_INFRA=1 DATABASE_URL=postgresql+psycopg://postgres:crm@localhost:5432/crm \
@@ -88,7 +92,7 @@ CRM_INFRA=1 DATABASE_URL=postgresql+psycopg://postgres:crm@localhost:5432/crm \
   python3 -m pytest -q tests/test_infra.py tests/test_whatsapp_e2e.py
 
 # Evaluación de JEV (40 casos etiquetados)
-python3 scripts/evaluate_jev.py --engine clef
+python3 scripts/evaluate_jev.py --engine opencode   # o --engine clef con Clef local
 
 # Canales: peticiones de salida sin red y envío real con credenciales
 python3 scripts/check_channels.py --dry-run

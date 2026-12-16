@@ -139,3 +139,24 @@ Cada entrada debe indicar modelo, tarea delegada, resultado y verificación.
 - Resultado: `main` con todos los PRs integrados, CI verde y las siete issues cerradas.
 - Verificación: `python3 -m pytest -q` → 116 passed, 7 skipped; CI Python 3.11/3.12; revisión
   de enlaces y del diagrama Mermaid.
+
+### 2026-12-16 — JEV con opencode (sin Clef local) y presentación editable PPTX
+- Modelo: asistente de desarrollo + dos subagentes en paralelo (motor JEV y generación PPTX).
+- Tarea delegada:
+  - `app/llm_provider.py` y `app/jev.py`: parámetro `engine` en `complete`/`complete_json` para
+    que JEV use `JEV_ENGINE` sin depender de `AGENT_ENGINE`; test
+    `test_jev_uses_jev_engine_even_if_agents_use_another`.
+  - Runtime: `JEV_ENGINE=opencode`, `JEV_MODEL=opencode/deepseek-v4.1-flash-free`,
+    `JEV_TIMEOUT=60`, `OPENCODE_BIN=/home/asdf/.opencode/bin/opencode`; agentes sin cambios
+    (`AGENT_ENGINE=openai` con Ollama); `clef-server` detenido.
+  - `docs/PRESENTACION.pptx`: generación editable con `python-pptx` a partir del HTML (5 láminas
+    A4 horizontal, diagrama nativo y notas del orador); correcciones de texto del diagrama y
+    flechas de doble sentido.
+- Archivos tocados: `app/jev.py`, `app/llm_provider.py`, `tests/test_crm.py`,
+  `tests/test_evaluation.py`, `docs/PRESENTACION.pptx`, `docs/PRESENTACION.md`, `ENTREGA.md`,
+  `CHANGELOG.md`, `AI_DEVELOPMENT_LOG.md`, `docs/SPECS/*`, `README.md`, `docs/ARQUITECTURA.md`.
+- Resultado: JEV clasifica con opencode (`source=opencode`); Clef local queda opcional y detenido;
+  la presentación se entrega también en PPTX editable.
+- Verificación: `python3 -m pytest -q` → **117 passed, 7 skipped**; 4 mensajes reales vía webhook
+  y cola Redis (pedido, queja, spam, cotización) con `source=opencode`; `/api/health` reporta
+  `jev.motor=opencode`; PPTX de 5 láminas convertido y revisado con LibreOffice.

@@ -4,9 +4,10 @@ CRM de demostración para el proyecto semestral: centraliza mensajes de varios c
 clasifica cada mensaje con un modelo, los agentes ejecutan acciones con herramientas, los casos
 que no puede resolver pasan a un humano y las métricas de atención se muestran en dashboards.
 
-- Inferencia: **Clef** (modelo de decisiones con API Jev/SystemOne, servible en local),
-  **opencode** (`opencode/deepseek-v4.1-flash-free`), cualquier API compatible con OpenAI
-  (Ollama, vLLM…) o modo sin modelo para pruebas.
+- Inferencia: **JEV** con motor seleccionable (`JEV_ENGINE`): **opencode** por defecto
+  (`opencode/deepseek-v4.1-flash-free`), **Clef** (modelo de decisiones con API Jev/SystemOne,
+  servible en local), cualquier API compatible con OpenAI (Ollama, vLLM…) o modo sin modelo para
+  pruebas. `JEV_ENGINE` y `AGENT_ENGINE` son independientes.
 - Embeddings: **Ollama** (`nomic-embed-text`), API compatible con OpenAI o respaldo determinista.
   El arranque alinea la columna `vector(N)` de pgvector con la dimensión del modelo y recalcula
   los vectores si cambia.
@@ -58,7 +59,7 @@ por módulo en [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md).
 |---|---|---|
 | `crm-server` | 8000 | Gateway REST + WebSocket, dashboard y API del agente |
 | `crm-worker` | — | Consume la cola Redis y ejecuta JEV + agentes |
-| `clef-server` | 8081 | Clef-Flash 9B local (Jev/SystemOne) |
+| `clef-server` | 8081 | Clef-Flash 9B local (Jev/SystemOne); **opcional** (solo con `JEV_ENGINE=clef`) |
 | Ollama | 11434 | Embeddings y modelo de los agentes |
 | PostgreSQL + pgvector | 5432 | Datos del CRM y vectores |
 | Redis | 6379 | Cola de trabajos y bus de eventos |
@@ -117,8 +118,11 @@ Copiar `.env.example` a `.env` y exportar las variables necesarias. Las relevant
 - `VECTOR_DIM` (256): dimensión del respaldo con hashing. Si el modelo devuelve otra dimensión,
   el arranque recrea la columna `vector(N)` y recalcula los embeddings; también se puede forzar
   con `python scripts/reindex_embeddings.py --recreate --dimension 768`.
-- `JEV_ENGINE` (`opencode` | `openai` | `heuristico`), `JEV_MODEL`, `JEV_TIMEOUT`.
-- `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`: motor alternativo compatible con OpenAI.
+- `JEV_ENGINE` (`opencode` | `openai` | `clef` | `heuristico`), `JEV_MODEL`, `JEV_TIMEOUT`,
+  `OPENCODE_BIN` (p. ej. `/home/asdf/.opencode/bin/opencode` si no está en `PATH`),
+  `OPENCODE_WORKDIR`. `JEV_ENGINE` rige solo al clasificador JEV.
+- `AGENT_ENGINE` (`opencode` | `openai`; si no se define usa `JEV_ENGINE`), `LLM_BASE_URL`,
+  `LLM_API_KEY`, `LLM_MODEL`: motor de los agentes / API compatible con OpenAI.
 - `ESCALATION_CONFIDENCE` (0.62) y `RAG_MIN_SCORE` (0.16).
 - `SLA_MINUTOS_ALTA` (15), `SLA_MINUTOS_MEDIA` (240) y `SLA_MINUTOS_BAJA` (1440): compromiso de
   respuesta del equipo humano según la prioridad del caso.
@@ -130,7 +134,7 @@ Copiar `.env.example` a `.env` y exportar las variables necesarias. Las relevant
 ## Pruebas
 
 ```bash
-python -m pytest -q                     # 116 passed, 7 skipped (SQLite, sin cola ni modelo)
+python -m pytest -q                     # 117 passed, 7 skipped (SQLite, sin cola ni modelo)
 JEV_INTEGRATION=1 python -m pytest -q -k opencode   # JEV real con opencode
 
 # Integración contra PostgreSQL+pgvector y Redis reales
@@ -162,11 +166,14 @@ Genera `reports/jev_evaluation.json` y `reports/jev_evaluation.md` con precisió
 intención, matriz de confusión, métricas de escalado y un barrido de umbrales.
 Detalle en `docs/EVALUACION_JEV.md`.
 
-## JEV con Clef local (modelo de decisiones)
+## JEV con Clef local (opcional; modelo de decisiones)
 
 Clef es el modelo de decisiones de Cloudflare: recibe el mensaje y un esquema de preguntas
 tipadas y devuelve probabilidades por opción, sin generar texto. Se sirve en local con
-`llama.cpp` y expone la API Jev/SystemOne (`POST /v1/systemone`).
+`llama.cpp` y expone la API Jev/SystemOne (`POST /v1/systemone`). El motor por defecto es
+`opencode` (sin GPU local); levanta Clef solo si necesitas inferencia local/offline, porque
+consume batería/GPU. El servicio `clef-server` puede quedar detenido y se reactiva con
+`o2ctl services restart clef-server` (o `scripts/run_clef_local.sh --gpu`).
 
 ```bash
 scripts/run_clef_local.sh --gpu      # descarga el GGUF, compila llama.cpp con CUDA y arranca
@@ -182,9 +189,9 @@ Latencia medida con el esquema completo del CRM (6 preguntas, 1101 tokens) en un
 | 2 peticiones simultáneas | 33,6 s / 56,1 s | 0,92 s / 1,81 s |
 
 Los agentes ejecutores sí necesitan un modelo generativo (para elegir herramienta y redactar), así
-que se pueden separar los motores: `JEV_ENGINE=clef` clasifica y `AGENT_ENGINE=openai` con
-`LLM_BASE_URL` (por ejemplo Ollama local) ejecuta los agentes. Detalle y requisitos de hardware en
-`docs/CLEF_LOCAL.md`.
+que los motores son independientes: `JEV_ENGINE` elige el clasificador (p. ej. `opencode` o
+`clef`) y `AGENT_ENGINE` el de los agentes (p. ej. `openai` con `LLM_BASE_URL` apuntando a Ollama
+local). Detalle y requisitos de hardware de Clef en `docs/CLEF_LOCAL.md`.
 
 Resultados de la evaluación de JEV con este modelo sobre las 40 muestras etiquetadas: accuracy
 0.8500, Macro F1 0.9020 y recall de escalado 1.0 (no se pierde ningún caso que necesite humano).
@@ -205,7 +212,15 @@ mensaje de prueba real. Detalle en `docs/CANALES.md`.
 
 ## Límites del MVP
 
-Los embeddings son TF-IDF con hashing (deterministas, sin modelo de embeddings); los agentes y el
-worker corren en un solo proceso cada uno; el envío por canales externos requiere credenciales.
-Para producción quedan: un modelo de embeddings real, varios workers con despliegue horizontal
-(pub/sub ya está implementado), migración de datos y políticas de retención.
+Los agentes y el worker corren en un solo proceso cada uno; el envío por canales externos requiere
+credenciales. Para producción quedan: rate limiting y paginación, migraciones con Alembic,
+multi-tenant y retención de datos, endurecimiento de webhooks (firma de Meta y validación OIDC de
+Pub/Sub), varios workers con despliegue horizontal (pub/sub ya está implementado) y sustituir las
+integraciones externas simuladas (ERP, envíos, pagos, CRM externo) por APIs reales.
+
+## Presentación y documentación
+
+- Presentación (5 láminas): [`docs/PRESENTACION.pdf`](docs/PRESENTACION.pdf),
+  [`docs/PRESENTACION.pptx`](docs/PRESENTACION.pptx) y [`docs/PRESENTACION.md`](docs/PRESENTACION.md).
+- Especificaciones: [`docs/SPECS/`](docs/SPECS/README.md) · Arquitectura:
+  [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) · Guía de entrega: [`ENTREGA.md`](ENTREGA.md).

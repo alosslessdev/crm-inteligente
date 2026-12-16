@@ -1,6 +1,7 @@
 # CRM Inteligente — Presentación (5 láminas)
 
-Versión PDF: [`PRESENTACION.pdf`](PRESENTACION.pdf) · Fuente HTML: [`presentacion.html`](presentacion.html)
+Versión PDF: [`PRESENTACION.pdf`](PRESENTACION.pdf) · Versión editable (PPTX):
+[`PRESENTACION.pptx`](PRESENTACION.pptx) · Fuente HTML: [`presentacion.html`](presentacion.html)
 · Diagrama: [`ARQUITECTURA.mmd`](ARQUITECTURA.mmd)
 
 ## Lámina 1 — Portada
