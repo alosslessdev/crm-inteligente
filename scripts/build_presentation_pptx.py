@@ -67,6 +67,7 @@ BOX_HI_LINE = "3D5F8F"
 BOX_AMBER = "2A2314"
 BOX_AMBER_LINE = "6B5420"
 EDGE_LABEL = "7F8DA0"
+TOOL = "7DA7D9"
 
 TOKEN_RE = re.compile(r"(\*\*.+?\*\*|`[^`]+`)")
 
@@ -489,52 +490,79 @@ def slide_architecture(prs):
         svg_label(slide, text, x, 58, sm, size_svg=11, color=LANE_HEAD, bold=True, spacing=1.6)
 
     # Actores externos
-    svg_box(slide, sm, 48, 0, 152, 26, [("Usuarios del CRM", 10.5, TEXT, True)])
-    svg_box(slide, sm, 350, 0, 116, 26, [("Clientes", 10.5, TEXT, True)])
+    svg_box(slide, sm, 48, 0, 152, 26, [
+        ("Usuarios del CRM", 10.5, TEXT, True),
+        ("Navegador web", 7.6, TOOL, False),
+    ])
+    svg_box(slide, sm, 350, 0, 116, 26, [
+        ("Clientes", 10.5, TEXT, True),
+        ("WhatsApp · Gmail", 7.3, TOOL, False),
+    ])
 
     # Capa de presentación
-    svg_box(slide, sm, 48, 76, 152, 40, [("Aplicación CRM", 12.5, TEXT, True)], "hi")
+    svg_box(slide, sm, 48, 76, 152, 40, [
+        ("Aplicación CRM", 12.5, TEXT, True),
+        ("HTML · CSS · JS vanilla", 8.2, TOOL, False),
+    ], "hi")
     svg_box(slide, sm, 16, 146, 66, 46,
-            [("Dashboards", 10.5, TEXT, True), ("y gráficos", 10.5, TEXT, True)])
+            [("Dashboards", 10.5, TEXT, True), ("y gráficos", 10.5, TEXT, True),
+             ("SVG · Fetch API", 7.0, TOOL, False)])
     svg_box(slide, sm, 90, 146, 66, 46,
-            [("Gestión de", 10.5, TEXT, True), ("contactos", 10.5, TEXT, True)])
+            [("Gestión de", 10.5, TEXT, True), ("contactos", 10.5, TEXT, True),
+             ("JS · Fetch API", 7.0, TOOL, False)])
     svg_box(slide, sm, 164, 146, 66, 46,
-            [("Ventana", 10.5, TEXT, True), ("de chat", 10.5, TEXT, True)])
+            [("Ventana", 10.5, TEXT, True), ("de chat", 10.5, TEXT, True),
+             ("JS WebSocket", 7.0, TOOL, False)])
 
     # Capa de comunicación
     svg_box(slide, sm, 264, 76, 216, 42,
             [("API Gateway / Backend", 12.5, TEXT, True),
-             ("FastAPI :8000 · auth y roles", 9.5, SUB, False)], "hi")
+             ("FastAPI :8000 · auth y roles", 9.5, SUB, False),
+             ("Uvicorn · Pydantic · SQLAlchemy", 7.8, TOOL, False)], "hi")
     svg_box(slide, sm, 264, 146, 100, 44,
-            [("WebSockets", 11, TEXT, True), ("/ws · /ws/staff", 9.5, SUB, False)])
+            [("WebSockets", 11, TEXT, True), ("/ws · /ws/staff", 9.5, SUB, False),
+             ("FastAPI WS · JS client", 7.0, TOOL, False)])
     svg_box(slide, sm, 376, 146, 104, 44,
-            [("Integración", 10.5, TEXT, True), ("WhatsApp · Gmail", 9.5, SUB, False)])
+            [("Integración", 10.5, TEXT, True), ("WhatsApp · Gmail", 9.5, SUB, False),
+             ("Baileys · Meta Graph", 7.0, TOOL, False),
+             ("Gmail API · Pub/Sub", 7.0, TOOL, False)])
     svg_box(slide, sm, 264, 236, 216, 44,
             [("crm-worker", 12.5, TEXT, True),
-             ("consume crm:jobs · pipeline", 9.5, SUB, False)])
+             ("consume crm:jobs · pipeline", 9.5, SUB, False),
+             ("Python asyncio · redis-py", 7.8, TOOL, False)])
 
     # Capa de inteligencia artificial
     svg_box(slide, sm, 532, 76, 264, 46,
             [("Clasificador JEV", 12.5, TEXT, True),
-             ("opencode · Clef local opcional", 10.5, SUB, False)], "hi")
-    svg_box(slide, sm, 528, 146, 276, 38, [("Agente orquestador", 12, TEXT, True)])
+             ("opencode · Clef local opcional", 10.5, SUB, False),
+             ("opencode CLI · llama.cpp (Clef)", 7.8, TOOL, False)], "hi")
+    svg_box(slide, sm, 528, 146, 276, 38,
+            [("Agente orquestador", 12, TEXT, True),
+             ("Python · SQLAlchemy · reglas", 7.8, TOOL, False)])
     svg_box(slide, sm, 528, 202, 84, 40,
-            [("Ejecutor", 10.5, TEXT, True), ("pedidos · datos", 9, SUB, False)])
+            [("Ejecutor", 10.5, TEXT, True), ("pedidos · datos", 9, SUB, False),
+             ("Ollama · SQLAlchemy", 6.8, TOOL, False)])
     svg_box(slide, sm, 622, 202, 80, 40,
-            [("Soporte", 10.5, TEXT, True), ("RAG · FAQs", 9, SUB, False)])
+            [("Soporte", 10.5, TEXT, True), ("RAG · FAQs", 9, SUB, False),
+             ("Ollama · pgvector", 6.8, TOOL, False)])
     svg_box(slide, sm, 712, 202, 92, 40,
-            [("Ventas", 10.5, TEXT, True), ("oportunidades", 9, SUB, False)])
+            [("Ventas", 10.5, TEXT, True), ("oportunidades", 9, SUB, False),
+             ("Ollama · SQLAlchemy", 6.8, TOOL, False)])
     svg_box(slide, sm, 528, 264, 140, 46,
-            [("Base de conocimiento", 11, TEXT, True), ("RAG · pgvector", 10, SUB, False)])
+            [("Base de conocimiento", 11, TEXT, True), ("RAG · pgvector", 10, SUB, False),
+             ("nomic-embed-text · pgvector", 7.3, TOOL, False)])
     svg_box(slide, sm, 684, 264, 122, 46,
-            [("Intervención", 11, TEXT, True), ("humana", 11, TEXT, True)], "amber")
+            [("Intervención", 11, TEXT, True), ("humana", 11, TEXT, True),
+             ("UI web · /ws/staff · CSAT", 7.0, TOOL, False)], "amber")
 
     # Capa de datos
     svg_box(slide, sm, 846, 104, 236, 48,
-            [("Redis 7", 12.5, TEXT, True), ("cola crm:jobs · pub/sub", 10.5, SUB, False)], "hi")
+            [("Redis 7", 12.5, TEXT, True), ("cola crm:jobs · pub/sub", 10.5, SUB, False),
+             ("redis-py · lista + pub/sub", 7.8, TOOL, False)], "hi")
     svg_box(slide, sm, 846, 290, 236, 84,
             [("PostgreSQL 17", 12.5, TEXT, True), ("CRM + pgvector", 10.5, SUB, False),
-             ("knowledge_docs.embedding", 9.5, SUB, False)], "hi")
+             ("knowledge_docs.embedding", 9.5, SUB, False),
+             ("SQLAlchemy · psycopg · pgvector", 7.8, TOOL, False)], "hi")
 
     # Flechas de flujo (azul)
     blue_edges = [
@@ -858,8 +886,8 @@ def slide_delivery_metrics(prs):
     card_h = 136
     kpis = [
         ("ISSUES", "7 / 7", "CERRADOS · 100%", "2 humano · 5 agente · GitHub Issues", GREEN),
-        ("COMMITS", "67", "IDENTIFICABLES", "15 humano · 52 agente · rama main", BLUE),
-        ("PULL REQUESTS", "15 / 15", "MERGEADOS · 100%", "cada PR con merge commit y rama propia", GREEN),
+        ("COMMITS", "69", "IDENTIFICABLES", "16 humano · 53 agente · rama main", BLUE),
+        ("PULL REQUESTS", "16 / 16", "MERGEADOS · 100%", "cada PR con merge commit y rama propia", GREEN),
     ]
     for idx, (label, value, status, detail, color) in enumerate(kpis):
         x = PADX + idx * (card_w + gap)
@@ -919,26 +947,26 @@ def slide_delivery_metrics(prs):
     add_rich(para(tf, first=True), "git rev-list --count HEAD · rama main", 11, MUTED)
     bar_x2 = right_x + 20
     bar_w2 = right_w - 40
-    human_w2 = bar_w2 * 15 / 67
+    human_w2 = bar_w2 * 16 / 69
     rect(slide, bar_x2, panels_y + 72, bar_w2, 26, fill="0F141B", radius=8)
     rect(slide, bar_x2, panels_y + 72, human_w2 - 2, 26, fill=GREEN, radius=8)
     rect(slide, bar_x2 + human_w2, panels_y + 72, bar_w2 - human_w2, 26, fill=BLUE, radius=8)
     tf = text_frame(slide, bar_x2, panels_y + 74, human_w2 - 8, 22, anchor="middle", wrap=False)
-    add_rich(para(tf, first=True, align=PP_ALIGN.CENTER), "15", 12, BG, bold=True)
+    add_rich(para(tf, first=True, align=PP_ALIGN.CENTER), "16", 12, BG, bold=True)
     tf = text_frame(slide, bar_x2 + human_w2, panels_y + 74, bar_w2 - human_w2 - 8, 22,
                     anchor="middle", wrap=False)
-    add_rich(para(tf, first=True, align=PP_ALIGN.CENTER), "52", 12, BG, bold=True)
+    add_rich(para(tf, first=True, align=PP_ALIGN.CENTER), "53", 12, BG, bold=True)
 
     mini_gap = 14
     mini_w = (bar_w2 - mini_gap) / 2
     mini_y = panels_y + 112
     mini_h = 116
     mini = [
-        (bar_x2, "HUMANO · 15 (22.4%)", GREEN, [
+        (bar_x2, "HUMANO · 16 (23.2%)", GREEN, [
             "Merge commits de PR firmados por `alosslessdev`.",
             "Integran cada rama en `main` con historial visible.",
         ]),
-        (bar_x2 + mini_w + mini_gap, "AGENTE · 52 (77.6%)", BLUE, [
+        (bar_x2 + mini_w + mini_gap, "AGENTE · 53 (76.8%)", BLUE, [
             "Commits `feat`, `fix`, `test`, `docs`, `chore` y merges de rama.",
             "Registrados en AI log, CHANGELOG y SPECS.",
         ]),
@@ -959,19 +987,19 @@ def slide_delivery_metrics(prs):
     tf_strip = text_frame(slide, PADX + 18, strip_y + 10, CONTENT_W - 36, strip_h - 18)
     p = para(tf_strip, first=True, space_after=4)
     add_run(p, "MÉTODO DE CONTEO   ", 11.5, BLUE_LIGHT, bold=True, spacing=1.0)
-    add_rich(p, "Git history de `main`: 67 commits = 15 merge commits de PR (humano) + 52 commits de desarrollo/rama (agente). "
+    add_rich(p, "Git history de `main`: 69 commits = 16 merge commits de PR (humano) + 53 commits de desarrollo/rama (agente). "
                 "Issues y PRs consultados vía GitHub API.", 11.5, LIGHT)
     p = para(tf_strip, space_after=4, line_spacing=LS(1.3))
     add_run(p, "AL CIERRE   ", 11.5, BLUE_LIGHT, bold=True, spacing=1.0)
-    add_rich(p, "7/7 issues cerrados · 15/15 PRs mergeados · CI verde en Python 3.11/3.12 · "
+    add_rich(p, "7/7 issues cerrados · 16/16 PRs mergeados · CI verde en Python 3.11/3.12 · "
                 "fuente reproducible con `git rev-list`, `gh issue list` y `gh pr list`.", 11.5, SUB)
     p = para(tf_strip, line_spacing=LS(1.25))
     add_rich(p, "Nota: las cifras incluyen el PR de esta presentación (16 dic 2026).", 10.5, FAINT)
 
     footer(slide, "GitHub Issues · Pull requests · git rev-list --count HEAD", "6 / 6")
     slide.notes_slide.notes_text_frame.text = (
-        "Números de la entrega: 7 issues cerrados (2 humano, 5 agente), 67 commits identificables "
-        "(15 merge commits de PR por humano, 52 commits de desarrollo/rama por agente), 15 PRs mergeados "
+        "Números de la entrega: 7 issues cerrados (2 humano, 5 agente), 69 commits identificables "
+        "(16 merge commits de PR por humano, 53 commits de desarrollo/rama por agente), 16 PRs mergeados "
         "y CI verde en Python 3.11/3.12. Las cifras incluyen este PR."
     )
     return slide

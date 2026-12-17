@@ -94,9 +94,9 @@ Resumen de `AI_DEVELOPMENT_LOG.md` (18 entradas, 08–16 dic 2026):
 ## Lámina 6 — Números de entrega
 
 - **Issues**: 7/7 cerrados (2 humano · 5 agente).
-- **Commits identificables**: 67 = 15 humano (merge commits de PR) + 52 agente (commits de
+- **Commits identificables**: 69 = 16 humano (merge commits de PR) + 53 agente (commits de
   desarrollo/rama con mensajes convencionales).
-- **Pull requests**: 15/15 mergeados, cada PR con rama propia y merge commit.
+- **Pull requests**: 16/16 mergeados, cada PR con rama propia y merge commit.
 - **Método**: `git rev-list --count HEAD`, `gh issue list --state all`, `gh pr list --state all`
   (al cierre del 16 dic 2026, incluye el PR de la presentación).
 
