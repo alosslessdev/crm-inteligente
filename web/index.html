@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CRM Inteligente · Atención con IA</title>
-  <link rel="stylesheet" href="/web/styles.css?v=20261216b">
+  <link rel="stylesheet" href="/web/styles.css?v=20261216c">
 </head>
 <body>
   <div id="app">
@@ -54,6 +54,11 @@
           <article class="card"><h2>Acciones de agentes</h2><div id="chart-actions" class="chart"></div></article>
           <article class="card"><h2>Estado de tickets</h2><div id="chart-tickets" class="chart"></div></article>
         </div>
+        <article id="jev-prompt-card" class="card jev-prompt-card hidden">
+          <h2>Prompt completo de JEV · solo administradores</h2>
+          <p id="jev-prompt-meta" class="jev-prompt-meta muted"></p>
+          <div id="jev-prompt-body"><p class="muted">Cargando prompt…</p></div>
+        </article>
       </section>
 
       <section id="view-contacts" class="view">
@@ -143,6 +148,6 @@
       <p id="login-error" class="error"></p>
     </form>
   </div>
-  <script src="/web/app.js?v=20261216b"></script>
+  <script src="/web/app.js?v=20261216c"></script>
 </body>
 </html>

@@ -335,6 +335,35 @@ def test_analytics_and_permissions(client: TestClient):
     assert created.status_code == 201, created.text
 
 
+def test_admin_jev_prompt_endpoint(client: TestClient, monkeypatch):
+    monkeypatch.setattr(settings, "jev_engine", "opencode")
+    admin = client.post("/api/auth/login", json={"email": "admin@crm.demo", "password": "demo1234"}).json()["token"]
+    response = client.get("/api/admin/jev-prompt", headers={"Authorization": f"Bearer {admin}"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["engine"] == "opencode"
+    assert data["model"] == settings.jev_model
+    assert data["system_prompt"] == jev.SYSTEM_PROMPT
+    assert "Mensaje a clasificar" in data["user_prompt_template"]
+    assert "últimos 4 mensajes" in data["user_prompt_template"]
+    assert "text[:200]" in data["user_prompt_template"]
+    assert "Mensaje a clasificar: ¿Dónde está mi pedido PED-1042?" in data["example_user_prompt"]
+    assert data["example_user_prompt"].count("- ") == 4
+    assert "Hola, hice un pedido la semana pasada." not in data["example_user_prompt"]
+    assert data["notes"]
+
+    monkeypatch.setattr(settings, "jev_engine", "clef")
+    clef_data = client.get("/api/admin/jev-prompt", headers={"Authorization": f"Bearer {admin}"}).json()
+    assert clef_data["engine"] == "clef"
+    assert clef_data["model"] == settings.clef_model
+
+    assert client.get("/api/admin/jev-prompt").status_code == 401
+    for email in ("agente@crm.demo", "supervisor@crm.demo"):
+        token = client.post("/api/auth/login", json={"email": email, "password": "demo1234"}).json()["token"]
+        forbidden = client.get("/api/admin/jev-prompt", headers={"Authorization": f"Bearer {token}"})
+        assert forbidden.status_code == 403
+
+
 def test_retrieval_uses_knowledge_base(client: TestClient):
     from app import rag
     with SessionLocal() as db:

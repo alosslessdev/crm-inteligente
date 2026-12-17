@@ -61,14 +61,33 @@ def normalize(text: str) -> str:
     return "".join(ch for ch in text if unicodedata.category(ch) != "Mn")
 
 
+USER_PROMPT_HEAD = "Canal: {channel}\nCliente: {contact_name}\n"
+USER_PROMPT_HISTORY_HEAD = "Historial reciente:\n"
+USER_PROMPT_HISTORY_ITEM = "- {sender}: {text[:200]}"
+USER_PROMPT_TAIL = "Mensaje a clasificar: {text}"
+
+USER_PROMPT_TEMPLATE = (
+    "Canal: {channel}\n"
+    "Cliente: {contact_name} (si está vacío se usa 'desconocido')\n"
+    "Historial reciente: (bloque opcional, solo si hay historial; últimos 4 mensajes de history[-4:])\n"
+    "- {sender}: {text[:200]} (un renglón por mensaje; texto recortado a 200 caracteres)\n"
+    "Mensaje a clasificar: {text}"
+)
+
+
 def _build_user_prompt(text: str, channel: str, contact_name: str, history: list[dict]) -> str:
-    lines = [f"Canal: {channel}", f"Cliente: {contact_name or 'desconocido'}"]
+    prompt = (USER_PROMPT_HEAD
+              .replace("{channel}", f"{channel}")
+              .replace("{contact_name}", f"{contact_name or 'desconocido'}"))
     if history:
-        lines.append("Historial reciente:")
-        for item in history[-4:]:
-            lines.append(f"- {item.get('sender', '?')}: {item.get('text', '')[:200]}")
-    lines.append(f"Mensaje a clasificar: {text}")
-    return "\n".join(lines)
+        items = [
+            USER_PROMPT_HISTORY_ITEM
+            .replace("{sender}", f"{item.get('sender', '?')}")
+            .replace("{text[:200]}", f"{item.get('text', '')[:200]}")
+            for item in history[-4:]
+        ]
+        prompt += USER_PROMPT_HISTORY_HEAD + "\n".join(items) + "\n"
+    return prompt + USER_PROMPT_TAIL.replace("{text}", f"{text}")
 
 
 def _normalize_output(data: dict) -> dict:
@@ -139,6 +158,33 @@ def escalation_policy(classification: dict, clef_probability_threshold: float | 
         or classification["requiere_autorizacion"]
         or classification["confidence"] < settings.escalation_confidence
     )
+
+
+def prompt_payload() -> dict:
+    """Información completa del prompt activo de JEV, desde la fuente de verdad."""
+    example_history = [
+        {"sender": "cliente", "text": "Hola, hice un pedido la semana pasada."},
+        {"sender": "ia", "text": "Claro, ¿me compartes tu código de pedido?"},
+        {"sender": "cliente", "text": "Es el PED-1042."},
+        {"sender": "ia", "text": "Gracias, estoy revisando su estado."},
+        {"sender": "cliente", "text": "¿Dónde está mi pedido PED-1042?"},
+    ]
+    model = settings.clef_model if settings.jev_engine == "clef" else settings.jev_model
+    return {
+        "engine": settings.jev_engine,
+        "model": model,
+        "system_prompt": SYSTEM_PROMPT,
+        "user_prompt_template": USER_PROMPT_TEMPLATE,
+        "example_user_prompt": _build_user_prompt(
+            "¿Dónde está mi pedido PED-1042?", "web", "Cliente Demo", example_history
+        ),
+        "notes": [
+            "El motor 'heuristico' y el respaldo 'fallback_heuristico' no usan prompt ni "
+            "modelo: clasifican con reglas determinísticas en app/jev.py.",
+            "El motor 'clef' no usa este prompt de sistema: envía las preguntas de decisión "
+            "definidas en app/jev_client.py (QUESTIONS).",
+        ],
+    }
 
 
 def classify(text: str, channel: str = "web", contact_name: str = "",
