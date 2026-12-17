@@ -32,7 +32,7 @@
 | README | `README.md` | ✅ |
 | AI Development Log | `AI_DEVELOPMENT_LOG.md` + `docs/SPECS/ai-log.md` | ✅ |
 | Specs | `docs/SPECS/`: `outcome.md`, `architecture.md`, `business-rules.md`, `api.md`, `acceptance-criteria.md`, `ai-log.md`, `data-model.md` | ✅ |
-| Presentación (5 láminas) | `docs/PRESENTACION.pdf`, `docs/PRESENTACION.pptx`, `docs/presentacion.html`, `docs/PRESENTACION.md` | ✅ |
+| Presentación (PPTX 6 láminas, 16:9; PDF/HTML 5 láminas) | `docs/PRESENTACION.pptx`, `docs/PRESENTACION.pdf`, `docs/presentacion.html`, `docs/PRESENTACION.md` | ✅ |
 
 ## Issues y PRs
 

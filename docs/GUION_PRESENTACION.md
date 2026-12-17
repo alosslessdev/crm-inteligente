@@ -2,7 +2,7 @@
 
 **Distribución:** 3:00 PPTX + 2:00 demo en vivo.
 
-- **PPTX:** `docs/PRESENTACION.pptx` (5 láminas, 16:9).
+- **PPTX:** `docs/PRESENTACION.pptx` (6 láminas, 16:9).
 - **App:** `http://127.0.0.1:8000` — usuario `supervisor@crm.demo` / contraseña `demo1234`.
 - **WhatsApp de prueba:** usuario `63140303` escribe al CRM `63140302`.
 
@@ -23,10 +23,12 @@ No uses terminales delante del jurado. Si una demo en vivo falla, muestra la con
 | Lámina | Tiempo | Qué decir |
 |---|---|---|
 | 1 · Portada | 0:00–0:15 | “CRM Inteligente centraliza WhatsApp, Gmail y web, clasifica con JEV, automatiza con agentes y deriva a humanos cuando hace falta. Es un sistema funcional con base de datos, colas, canales reales y pruebas.” |
-| 2 · Problema / Outcome | 0:15–0:50 | “Problema: canales fragmentados, trabajo manual y datos sin aprovechar. Outcome: historial único por cliente, automatización con agentes, colaboración IA–humano y dashboards con 8 KPIs. Validado con identidad entre canales, SLA y 40 casos etiquetados.” |
-| 3 · Arquitectura | 0:50–1:35 | “Cuatro capas: FastAPI + WebSockets + canales; JEV, orquestador, 3 tipos de agentes con 10 herramientas y RAG; PostgreSQL 17 con pgvector y Redis. El dashboard consume la API, no la base; la respuesta humana vuelve al canal del cliente; hay auth por roles y auditoría.” |
-| 4 · JEV y agentes | 1:35–2:25 | “JEV devuelve intención, categoría, prioridad, confianza, agente y probabilidad de escalar. El orquestador elige agente o humano; `no_consulta` (spam/avisos) no se responde. 6 herramientas sobre el CRM y 4 externas simuladas. Evaluación: 40 casos, accuracy 0.85, Macro F1 0.902 y recall de escalado 1.0. En ejecución usamos opencode; Clef-Flash 9B local está implementado y evaluado como opción.” |
-| 5 · Demo / estado | 2:25–3:00 | “Está verificado: Gmail responde en el mismo hilo, WhatsApp con dos sesiones, identidad entre canales, cola humana con SLA y avisos, y CI en Python 3.11/3.12 con 116 pruebas. Paso a mostrarlo en vivo.” |
+| 2 · Problema / Outcome | 0:15–0:45 | “Problema: canales fragmentados, trabajo manual y datos sin aprovechar. Outcome: historial único por cliente, automatización con agentes, colaboración IA–humano y dashboards con 8 KPIs. Validado con identidad entre canales, SLA y 40 casos etiquetados.” |
+| 3 · Arquitectura | 0:45–1:20 | “Cuatro capas: FastAPI + WebSockets + canales; JEV, orquestador, 3 tipos de agentes con 10 herramientas y RAG; PostgreSQL 17 con pgvector y Redis. El dashboard consume la API, no la base; la respuesta humana vuelve al canal del cliente; hay auth por roles y auditoría.” |
+| 4 · JEV y agentes | 1:20–2:00 | “JEV devuelve intención, categoría, prioridad, confianza, agente y probabilidad de escalar. El orquestador elige agente o humano; `no_consulta` (spam/avisos) no se responde. 6 herramientas sobre el CRM y 4 externas simuladas. Evaluación: 40 casos, accuracy 0.85, Macro F1 0.902 y recall de escalado 1.0. En ejecución usamos opencode; Clef-Flash 9B local está implementado y evaluado como opción.” |
+| 5 · IA Development Log | 2:00–2:30 | “18 hitos en 8 días: humano define alcance, OAuth, QR y merge commits; agentes implementan código, docs y PPTX con ramas, commits convencionales y registro auditable en AI_DEVELOPMENT_LOG, CHANGELOG y SPECS.” |
+| 6 · Números de entrega | 2:30–3:00 | “Al cierre: 7/7 issues cerrados (2 humano, 5 agente), 65 commits identificables (14 merge commits de PR humano + 51 agentes), 14/14 PRs mergeados y CI verde. Paso a la demo en vivo.” |
+
 
 ---
 
@@ -61,14 +63,14 @@ Elige una:
 
 ### 4:50–5:00 · Cierre (10 s)
 
-“En resumen: reduce trabajo repetitivo, no pierde contexto y deja al humano donde aporta. Hay 40 casos evaluados, recall de escalado 1.0, 116 pruebas y documentación completa en el repositorio. Gracias.”
+“En resumen: reduce trabajo repetitivo, no pierde contexto y deja al humano donde aporta. Hay 40 casos evaluados, recall de escalado 1.0, 118 pruebas y documentación completa en el repositorio. Gracias.”
 
 ---
 
 ## Si algo falla durante la demo
 
 - **WhatsApp tarda:** muestra la conversación ya respondida en la bandeja y sigue con la siguiente sección.
-- **No carga la app:** vuelve a la lámina 5 y di “quedó verificado en ejecución; el detalle está en `docs/`”.
+- **No carga la app:** vuelve a la lámina 6 y di “quedó verificado en ejecución; el detalle está en `docs/`”.
 - **No hacer:** tocar terminales, logs o reiniciar servicios delante del jurado.
 - **Gmail en vivo:** no es necesario; ya fue verificado. Si preguntan, responde en Q&A.
 
@@ -84,4 +86,4 @@ Elige una:
 
 ## Precisión sobre las láminas
 
-El PPTX fue generado con textos que mencionan “Clef-Flash 9B local”, “116 pruebas” y PRs hasta #11. Para no contradecirte, dilo oralmente así: **“en ejecución corre opencode; Clef local está implementado y evaluado como opción; la suite tiene 116 pruebas; el repositorio está integrado en `main`.”**
+El PPTX menciona “Clef-Flash 9B local”, “118 pruebas” y los números de cierre (7 issues, 65 commits, 14 PRs). Para no contradecirte, dilo oralmente así: **“en ejecución corre opencode; Clef local está implementado y evaluado como opción; la suite tiene 118 pruebas; el repositorio está integrado en `main`.”**
