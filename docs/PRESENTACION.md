@@ -78,6 +78,8 @@ Evaluación de JEV (40 casos etiquetados): accuracy 0.85 · Macro F1 0.902 · re
 1.00 · 0.78 s por decisión en GPU (34–43 s en CPU). Barrido del umbral `noul`: meseta entre 0.65
 y 0.95 con precisión 0.80 y recall 1.0.
 
+Suite automatizada: 120 pruebas pasando y 7 opt-in omitidas (127 en total).
+
 ## Lámina 5 — AI Development Log
 
 Resumen de `AI_DEVELOPMENT_LOG.md` (18 entradas, 08–16 dic 2026):

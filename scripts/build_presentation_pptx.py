@@ -664,6 +664,24 @@ def slide_jev(prs):
            ["Clasificar con decisiones, ejecutar con herramientas, escalar",
             "con criterio"], content_top=136)
 
+    # Chip de pruebas automatizadas (resultado real de `python3 -m pytest -q`)
+    tests_passed, tests_skipped = 120, 7
+    tests_total = tests_passed + tests_skipped
+    chip_label = "PRUEBAS AUTOMATIZADAS"
+    chip_value = f"{tests_passed} passed · {tests_skipped} skipped ({tests_total} total)"
+    chip_w = (20 + text_width(chip_label, 10.5, True) + len(chip_label) * 1.0
+              + 14 + text_width(chip_value, 12.5, True) + 20)
+    chip_h = 34
+    chip_x = PADX + CONTENT_W - chip_w
+    chip_y = 86
+    rect(slide, chip_x, chip_y, chip_w, chip_h, fill=STRIP_BG, line=STRIP_BORDER, lw=1,
+         radius=17)
+    tf_chip = text_frame(slide, chip_x + 18, chip_y, chip_w - 36, chip_h, anchor="middle",
+                         wrap=False)
+    p_chip = para(tf_chip, first=True)
+    add_run(p_chip, chip_label, 10.5, MUTED, bold=True, spacing=1.0)
+    add_run(p_chip, "   " + chip_value, 12.5, GREEN_LIGHT, bold=True)
+
     content_top = 136
     gap = 22
     col_w = (CONTENT_W - gap) / 2
@@ -772,7 +790,9 @@ def slide_jev(prs):
     footer(slide, "docs/EVALUACION_JEV.md · reports/jev_evaluation_clef.json", "4 / 6")
     slide.notes_slide.notes_text_frame.text = (
         "Flujo: entra el mensaje, JEV clasifica con preguntas tipadas, el orquestador decide y el agente "
-        "actúa. Evaluación sobre 40 casos: accuracy 0.85, macro F1 0.902 y recall de escalado 1.00."
+        "actúa. Evaluación sobre 40 casos: accuracy 0.85, macro F1 0.902 y recall de escalado 1.00. "
+        f"Suite automatizada: {tests_passed} pruebas pasando y {tests_skipped} opt-in omitidas "
+        f"({tests_total} en total)."
     )
     return slide
 
