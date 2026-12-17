@@ -50,17 +50,17 @@ function svgBars(series, colorA, colorB) {
     const hA = (d.entrantes / max) * 120, hB = (d.salientes / max) * 120;
     bars += `<rect x="${x + 4}" y="${150 - hA}" width="${step * 0.34}" height="${hA}" fill="${colorA}" rx="3"/>`;
     bars += `<rect x="${x + step * 0.42}" y="${150 - hB}" width="${step * 0.34}" height="${hB}" fill="${colorB}" rx="3"/>`;
-    bars += `<text x="${x + step / 2}" y="172" fill="#8b98a8" font-size="10" text-anchor="middle">${esc(String(d.day).slice(5))}</text>`;
+    bars += `<text x="${x + step / 2}" y="172" fill="#5f6f86" font-size="10" text-anchor="middle">${esc(String(d.day).slice(5))}</text>`;
   });
   return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Mensajes por día">
-    <line x1="${pad}" y1="150" x2="${width - pad}" y2="150" stroke="#2a3441"/>
-    ${bars}<rect x="${pad}" y="8" width="9" height="9" fill="${colorA}"/><text x="${pad + 14}" y="16" fill="#8b98a8" font-size="10">entrantes</text>
-    <rect x="${pad + 80}" y="8" width="9" height="9" fill="${colorB}"/><text x="${pad + 94}" y="16" fill="#8b98a8" font-size="10">salientes</text></svg>`;
+    <line x1="${pad}" y1="150" x2="${width - pad}" y2="150" stroke="#d6deea"/>
+    ${bars}<rect x="${pad}" y="8" width="9" height="9" fill="${colorA}"/><text x="${pad + 14}" y="16" fill="#5f6f86" font-size="10">entrantes</text>
+    <rect x="${pad + 80}" y="8" width="9" height="9" fill="${colorB}"/><text x="${pad + 94}" y="16" fill="#5f6f86" font-size="10">salientes</text></svg>`;
 }
 
 function svgDonut(items) {
   const data = items.length ? items : [{ label: 'sin datos', value: 1 }];
-  const colors = ['#5b9dff', '#a371f7', '#3fb950', '#d29922', '#f85149', '#58a6ff'];
+  const colors = ['#2563eb', '#7c3aed', '#0b8a55', '#b45309', '#dc2626', '#0891b2'];
   const total = data.reduce((sum, d) => sum + d.value, 0) || 1;
   const radius = 52, circumference = 2 * Math.PI * radius;
   let offset = 0, slices = '';
@@ -71,9 +71,9 @@ function svgDonut(items) {
     offset += portion;
   });
   const legend = data.map((d, i) => `<rect x="172" y="${18 + i * 22}" width="9" height="9" fill="${colors[i % colors.length]}"/>
-    <text x="188" y="${27 + i * 22}" fill="#e6edf3" font-size="11">${esc(d.label)} · ${d.value}</text>`).join('');
+    <text x="188" y="${27 + i * 22}" fill="#132033" font-size="11">${esc(d.label)} · ${d.value}</text>`).join('');
   return `<svg viewBox="0 0 360 165" role="img" aria-label="Distribución">${slices}
-    <text x="80" y="85" fill="#e6edf3" font-size="18" text-anchor="middle">${total}</text>${legend}</svg>`;
+    <text x="80" y="85" fill="#132033" font-size="18" text-anchor="middle">${total}</text>${legend}</svg>`;
 }
 
 function svgHBars(items) {
@@ -82,8 +82,8 @@ function svgHBars(items) {
   const max = Math.max(...data.map((d) => d.value), 1);
   return data.map((d, i) => `<div class="hbar" style="margin:8px 0">
     <div style="display:flex;justify-content:space-between;font-size:12px"><span>${esc(d.label)}</span><span class="muted">${d.value}</span></div>
-    <div style="background:#0f141b;border-radius:5px;height:9px;margin-top:3px">
-      <div style="height:9px;width:${Math.round(100 * d.value / max)}%;background:${['#5b9dff','#a371f7','#3fb950','#d29922'][i % 4]};border-radius:5px"></div></div></div>`).join('');
+    <div style="background:#e2e8f0;border-radius:5px;height:9px;margin-top:3px">
+      <div style="height:9px;width:${Math.round(100 * d.value / max)}%;background:${['#2563eb','#7c3aed','#0b8a55','#b45309'][i % 4]};border-radius:5px"></div></div></div>`).join('');
 }
 
 async function loadDashboard() {
@@ -91,7 +91,7 @@ async function loadDashboard() {
   $('kpis').innerHTML = data.kpis.map((k) => `<div class="kpi"><div class="label">${esc(k.label)}</div>
     <div class="value">${esc(k.value)}${k.unit ? `<small style="font-size:13px"> ${esc(k.unit)}</small>` : ''}</div>
     <div class="hint">${esc(k.hint)}</div></div>`).join('');
-  $('chart-daily').innerHTML = svgBars(data.series.mensajes_diarios, '#5b9dff', '#3fb950');
+  $('chart-daily').innerHTML = svgBars(data.series.mensajes_diarios, '#2563eb', '#0b8a55');
   $('chart-channels').innerHTML = svgDonut(data.series.canales);
   $('chart-intents').innerHTML = svgHBars(data.series.intenciones);
   $('chart-actions').innerHTML = svgHBars(data.series.acciones);
