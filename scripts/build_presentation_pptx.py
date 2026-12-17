@@ -37,37 +37,37 @@ FONT_FILES = {
     (True, True): "/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf",
 }
 
-BG = "0D1117"
-TEXT = "E6EDF3"
-SUB = "9FADBB"
-MUTED = "8B98A8"
-ITEM = "A9B6C4"
-LIGHT = "C7D2DE"
-FAINT = "6E7B8B"
-BLUE = "5B9DFF"
-BLUE_LIGHT = "9DC1FF"
-GREEN = "3FB950"
-GREEN_LIGHT = "7BD88F"
-RED = "F85149"
-RED_LIGHT = "FF9B95"
-AMBER = "D29922"
-AMBER_LIGHT = "E8C76A"
-PANEL = "121821"
-PANEL_BORDER = "212A36"
-CARD = "131A23"
-STRIP_BG = "101A26"
-STRIP_BORDER = "1F3B5C"
-CHIP_BORDER = "2A3441"
-LANE = "10161F"
-LANE_HEAD = "8B98A8"
-BOX = "1C2330"
-BOX_LINE = "2F3A49"
-BOX_HI = "1D2B44"
-BOX_HI_LINE = "3D5F8F"
-BOX_AMBER = "2A2314"
-BOX_AMBER_LINE = "6B5420"
-EDGE_LABEL = "7F8DA0"
-TOOL = "7DA7D9"
+BG = "F4F7FB"
+TEXT = "132033"
+SUB = "475569"
+MUTED = "64748B"
+ITEM = "334155"
+LIGHT = "475569"
+FAINT = "64748B"
+BLUE = "2563EB"
+BLUE_LIGHT = "1D4ED8"
+GREEN = "0B8A55"
+GREEN_LIGHT = "166534"
+RED = "DC2626"
+RED_LIGHT = "B91C1C"
+AMBER = "D97706"
+AMBER_LIGHT = "92400E"
+PANEL = "FFFFFF"
+PANEL_BORDER = "D6DEEA"
+CARD = "FFFFFF"
+STRIP_BG = "EEF4FF"
+STRIP_BORDER = "C7DBFA"
+CHIP_BORDER = "CBD5E1"
+LANE = "EEF3F9"
+LANE_HEAD = "475569"
+BOX = "FFFFFF"
+BOX_LINE = "CBD5E1"
+BOX_HI = "EAF2FF"
+BOX_HI_LINE = "60A5FA"
+BOX_AMBER = "FFF7E6"
+BOX_AMBER_LINE = "D97706"
+EDGE_LABEL = "64748B"
+TOOL = "1D4ED8"
 
 TOKEN_RE = re.compile(r"(\*\*.+?\*\*|`[^`]+`)")
 
@@ -256,7 +256,7 @@ def header(slide, kicker, title_lines, content_top=112, title_size=30):
 
 def footer(slide, left_text, page_text):
     line_y = 666
-    connector(slide, PADX, line_y, PADX + CONTENT_W, line_y, "21262D", lw=1)
+    connector(slide, PADX, line_y, PADX + CONTENT_W, line_y, "D6DEEA", lw=1)
     tf = text_frame(slide, PADX, 675, 900, 14)
     p = para(tf, first=True)
     add_rich(p, left_text, 11, FAINT)
@@ -708,7 +708,7 @@ def slide_jev(prs):
         nlines = wrap_count(body, 11.5, inner_text_w - 6)
         card_h = 20 + 16.2 + 2 + nlines * (11.5 * 1.4) + 4
         rect(slide, left_x, cur_y, col_w, card_h, fill=CARD, line=PANEL_BORDER, lw=1, radius=10)
-        rect(slide, left_x + 12, cur_y + 10, 22, 22, fill="1D2D44", radius=11,
+        rect(slide, left_x + 12, cur_y + 10, 22, 22, fill="DBEAFE", radius=11,
              shape=MSO_SHAPE.OVAL)
         tf_num = text_frame(slide, left_x + 12, cur_y + 10, 22, 22, anchor="middle")
         add_rich(para(tf_num, first=True, align=PP_ALIGN.CENTER), str(idx + 1), 12, BLUE, bold=True)
@@ -864,7 +864,7 @@ def slide_ai_log(prs):
     for idx, (date, title, body, color) in enumerate(rows):
         y = tl_top + idx * (row_h + tl_gap)
         rect(slide, right_x, y, right_w, row_h, fill=CARD, line=PANEL_BORDER, lw=1, radius=10)
-        rect(slide, right_x + 12, y + 12, 96, 28, fill="1D2D44", radius=14)
+        rect(slide, right_x + 12, y + 12, 96, 28, fill="EEF3F9", radius=14)
         tf_date = text_frame(slide, right_x + 12, y + 12, 96, 28, anchor="middle", wrap=False)
         add_rich(para(tf_date, first=True, align=PP_ALIGN.CENTER), date, 11, color, bold=True)
         tf_row = text_frame(slide, right_x + 124, y + 9, right_w - 138, row_h - 14)
@@ -940,7 +940,7 @@ def slide_delivery_metrics(prs):
     add_rich(para(tf, first=True), "ESTADO   7 / 7 CERRADOS (100%)", 11.5, GREEN, bold=True)
     bar_x = PADX + 20
     bar_w = left_w - 40
-    rect(slide, bar_x, panels_y + 98, bar_w, 12, fill="0F141B", radius=6)
+    rect(slide, bar_x, panels_y + 98, bar_w, 12, fill="E2E8F0", radius=6)
     rect(slide, bar_x, panels_y + 98, bar_w, 12, fill=GREEN, radius=6)
     tf = text_frame(slide, PADX + 20, panels_y + 132, left_w - 40, 16)
     add_rich(para(tf, first=True), "AUTORÍA   HUMANO 2 (29%) · AGENTE 5 (71%)", 11.5, BLUE_LIGHT, bold=True)
@@ -968,14 +968,14 @@ def slide_delivery_metrics(prs):
     bar_x2 = right_x + 20
     bar_w2 = right_w - 40
     human_w2 = bar_w2 * 17 / 71
-    rect(slide, bar_x2, panels_y + 72, bar_w2, 26, fill="0F141B", radius=8)
+    rect(slide, bar_x2, panels_y + 72, bar_w2, 26, fill="E2E8F0", radius=8)
     rect(slide, bar_x2, panels_y + 72, human_w2 - 2, 26, fill=GREEN, radius=8)
     rect(slide, bar_x2 + human_w2, panels_y + 72, bar_w2 - human_w2, 26, fill=BLUE, radius=8)
     tf = text_frame(slide, bar_x2, panels_y + 74, human_w2 - 8, 22, anchor="middle", wrap=False)
-    add_rich(para(tf, first=True, align=PP_ALIGN.CENTER), "17", 12, BG, bold=True)
+    add_rich(para(tf, first=True, align=PP_ALIGN.CENTER), "17", 12, "FFFFFF", bold=True)
     tf = text_frame(slide, bar_x2 + human_w2, panels_y + 74, bar_w2 - human_w2 - 8, 22,
                     anchor="middle", wrap=False)
-    add_rich(para(tf, first=True, align=PP_ALIGN.CENTER), "54", 12, BG, bold=True)
+    add_rich(para(tf, first=True, align=PP_ALIGN.CENTER), "54", 12, "FFFFFF", bold=True)
 
     mini_gap = 14
     mini_w = (bar_w2 - mini_gap) / 2
