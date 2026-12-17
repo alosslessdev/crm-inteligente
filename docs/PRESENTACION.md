@@ -1,8 +1,8 @@
-# CRM Inteligente — Presentación (5 láminas)
+# CRM Inteligente — Presentación (PPTX 6 láminas, 16:9)
 
-Versión PDF: [`PRESENTACION.pdf`](PRESENTACION.pdf) · Versión editable (PPTX):
-[`PRESENTACION.pptx`](PRESENTACION.pptx) · Fuente HTML: [`presentacion.html`](presentacion.html)
-· Diagrama: [`ARQUITECTURA.mmd`](ARQUITECTURA.mmd)
+Versión editable (PPTX, 6 láminas): [`PRESENTACION.pptx`](PRESENTACION.pptx) · Versión PDF
+(5 láminas): [`PRESENTACION.pdf`](PRESENTACION.pdf) · Fuente HTML (5 láminas):
+[`presentacion.html`](presentacion.html) · Diagrama: [`ARQUITECTURA.mmd`](ARQUITECTURA.mmd)
 
 ## Lámina 1 — Portada
 
@@ -36,7 +36,7 @@ Repositorio: `github.com/alosslessdev/crm-inteligente` · Documentación en `doc
   respuesta al cliente en tiempo real.
 - **Análisis para decidir**: dashboards con 8 KPIs.
 
-Indicadores: respuesta en 1–2 s en el chat · 40 casos etiquetados para evaluar JEV · 116
+Indicadores: respuesta en 1–2 s en el chat · 40 casos etiquetados para evaluar JEV · 118
 pruebas pasando (7 opt-in) · 4 procesos locales supervisados.
 
 ## Lámina 3 — Arquitectura
@@ -78,7 +78,29 @@ Evaluación de JEV (40 casos etiquetados): accuracy 0.85 · Macro F1 0.902 · re
 1.00 · 0.78 s por decisión en GPU (34–43 s en CPU). Barrido del umbral `noul`: meseta entre 0.65
 y 0.95 con precisión 0.80 y recall 1.0.
 
-## Lámina 5 — Demo, verificación y estado
+## Lámina 5 — AI Development Log
+
+Resumen de `AI_DEVELOPMENT_LOG.md` (18 entradas, 08–16 dic 2026):
+
+- **Humano**: peticiones, decisiones, OAuth en Google Cloud y Gmail, escaneo de QR de WhatsApp y
+  merge commits de PR (`alosslessdev`).
+- **Agente**: código, docs y PPTX con asistentes/subagentes, ramas y commits convencionales,
+  registrados en `AI_DEVELOPMENT_LOG.md`, `CHANGELOG.md` y `docs/SPECS/ai-log.md`.
+- **Fases**: base (08–09), datos/IA (10–12), documentación (13–14), canales reales (15) y
+  cierre/endurecimiento (16).
+- **Verificación por hito**: pytest, Gmail real y E2E de WhatsApp, evaluación JEV con 40 casos,
+  UI en navegador y CI GitHub Actions en Python 3.11/3.12.
+
+## Lámina 6 — Números de entrega
+
+- **Issues**: 7/7 cerrados (2 humano · 5 agente).
+- **Commits identificables**: 65 = 14 humano (merge commits de PR) + 51 agente (commits de
+  desarrollo/rama con mensajes convencionales).
+- **Pull requests**: 14/14 mergeados, cada PR con rama propia y merge commit.
+- **Método**: `git rev-list --count HEAD`, `gh issue list --state all`, `gh pr list --state all`
+  (al cierre del 16 dic 2026, incluye el PR de la presentación).
+
+## Estado verificado y próximos pasos (contexto)
 
 **Verificado en ejecución**
 
@@ -92,7 +114,7 @@ y 0.95 con precisión 0.80 y recall 1.0.
   5 gráficos.
 - **Persistencia real**: PostgreSQL 17 + pgvector (`vector(768)`), Redis con cola y pub/sub,
   Clef-Flash 9B local con GPU.
-- **Pruebas**: 116 pasando (7 opt-in de infraestructura/E2E) — identidad, SLA, Gmail, Baileys,
+- **Pruebas**: 118 pasando (7 opt-in de infraestructura/E2E) — identidad, SLA, Gmail, Baileys,
   infraestructura real y E2E de WhatsApp; CI en Python 3.11/3.12.
 
 **Pendiente y próximos pasos**
@@ -105,5 +127,5 @@ y 0.95 con precisión 0.80 y recall 1.0.
 - Integraciones reales: sustituir ERP, envíos, pagos y CRM externo simulados por APIs reales.
 - Evaluación: ampliar el conjunto etiquetado (hoy 40 casos).
 
-Repositorio: `github.com/alosslessdev/crm-inteligente` · rama `main` · PRs #7, #9, #10 y #11
-integrados · Documentación: README, `docs/ARQUITECTURA`, `docs/SPECS`.
+Repositorio: `github.com/alosslessdev/crm-inteligente` · rama `main` · PRs integrados ·
+Documentación: README, `docs/ARQUITECTURA`, `docs/SPECS`.

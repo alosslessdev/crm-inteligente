@@ -397,7 +397,7 @@ def slide_problem(prs):
     stats = [
         ("1–2 s", " respuesta en el chat"),
         ("40 casos", " etiquetados para evaluar JEV"),
-        ("116", " pruebas pasando (7 opt-in)"),
+        ("118", " pruebas pasando (7 opt-in)"),
         ("4", " procesos locales supervisados"),
     ]
     for idx, (value, desc) in enumerate(stats):
@@ -405,7 +405,7 @@ def slide_problem(prs):
         add_run(p, desc, 12.5, LIGHT)
         if idx < len(stats) - 1:
             add_run(p, "\u2003\u2003", 12.5, LIGHT)
-    footer(slide, "CRM Inteligente", "2 / 5")
+    footer(slide, "CRM Inteligente", "2 / 6")
     slide.notes_slide.notes_text_frame.text = (
         "Problema: canales fragmentados, trabajo manual y datos sin aprovechar. "
         "Outcome: centralización, automatización con agentes, colaboración IA–humano y análisis medible."
@@ -618,7 +618,7 @@ def slide_architecture(prs):
         add_run(p, rest, 11, MUTED)
         if idx < len(legend) - 1:
             add_run(p, "\u2003\u2003", 11, MUTED)
-    footer(slide, "docs/ARQUITECTURA.mmd · diagrama Mermaid completo", "3 / 5")
+    footer(slide, "docs/ARQUITECTURA.mmd · diagrama Mermaid completo", "3 / 6")
     slide.notes_slide.notes_text_frame.text = (
         "Arquitectura en cuatro capas. Flujo real: webhook/API encola en Redis, crm-worker consume y "
         "llama a JEV, el orquestador enruta a los agentes; pgvector vive dentro de PostgreSQL. "
@@ -741,7 +741,7 @@ def slide_jev(prs):
         add_rich(para(tf_items, space_after=(16 if idx < len(right_items) - 1 else 0),
                        line_spacing=LS(1.45)), body, 13, ITEM)
 
-    footer(slide, "docs/EVALUACION_JEV.md · reports/jev_evaluation_clef.json", "4 / 5")
+    footer(slide, "docs/EVALUACION_JEV.md · reports/jev_evaluation_clef.json", "4 / 6")
     slide.notes_slide.notes_text_frame.text = (
         "Flujo: entra el mensaje, JEV clasifica con preguntas tipadas, el orquestador decide y el agente "
         "actúa. Evaluación sobre 40 casos: accuracy 0.85, macro F1 0.902 y recall de escalado 1.00."
@@ -750,63 +750,229 @@ def slide_jev(prs):
 
 
 # --------------------------------------------------------------------------- #
-# Lámina 5 · Demo y estado
+# Lámina 5 · AI Development Log
 # --------------------------------------------------------------------------- #
-def slide_status(prs):
+def slide_ai_log(prs):
     slide = new_slide(prs)
-    header(slide, "04 · Demo, verificación y estado",
-           ["Qué está funcionando y qué falta"], content_top=112)
+    header(slide, "04 · IA Development Log",
+           ["Humano + agentes: 8 días, 18 hitos y trazabilidad"], content_top=112)
 
-    content_top = 112
+    content_top = 118
     gap = 22
-    panel_w = (CONTENT_W - gap) / 2
-    panel_h = 516
-    panels = [
-        (PADX, "VERIFICADO EN EJECUCIÓN", GREEN, GREEN_LIGHT, "✓", [
-            "**Chat completo en 1–2 s**: mensaje → cola Redis → worker → JEV (Clef local) → agente → WebSocket.",
-            "**Canales reales**: Gmail (OAuth + watch INBOX,SPAM + Pub/Sub, responde en el mismo hilo) y "
-            "WhatsApp con Baileys (dos sesiones, E2E usuario 63140303 → CRM 63140302 → respuesta).",
-            "**Colaboración IA–humano**: identidad única entre web/WhatsApp/correo; handoff con prioridad y SLA, "
-            "cola priorizada, avisos en la campanita y por /ws/staff, CSAT.",
-            "**Agentes**: 10 herramientas (6 sobre el CRM + 4 externas simuladas: ERP, envíos, pagos y CRM "
-            "externo); dashboard con 8 KPIs y 5 gráficos.",
-            "**Persistencia real**: PostgreSQL 17 + pgvector con `vector(768)`, Redis con cola y pub/sub, "
-            "Clef-Flash 9B local con GPU.",
-            "**Pruebas**: 116 pasando (7 opt-in de infraestructura/E2E) — identidad, SLA, Gmail, Baileys, "
-            "infraestructura real y E2E de WhatsApp; CI en Python 3.11/3.12.",
+    left_w = 336
+    left_x = PADX
+    right_x = PADX + left_w + gap
+    right_w = CONTENT_W - left_w - gap
+    total_h = 432
+
+    tf = text_frame(slide, left_x, content_top, left_w, 18)
+    add_rich(para(tf, first=True), "CONVENCIÓN DE AUTORÍA", 12, BLUE, bold=True, spacing=1.6)
+    card_top = content_top + 26
+    card_h = (total_h - 26 - 12) / 2
+    cards = [
+        ("HUMANO", GREEN, "quién pide y decide", [
+            "Peticiones, decisiones y configuración.",
+            "OAuth en Google Cloud, Gmail y QR de WhatsApp.",
+            "Merge commits de PR (`alosslessdev`).",
         ]),
-        (PADX + panel_w + gap, "PENDIENTE Y PRÓXIMOS PASOS", AMBER, AMBER_LIGHT, "→", [
-            "**Endurecimiento de canales**: firma `X-Hub-Signature-256` de Meta, validación OIDC de Pub/Sub y "
-            "dominio HTTPS propio (el túnel temporal es solo demo). El token OAuth y el watch de Gmail ya se "
-            "renuevan automáticamente.",
-            "**Producción**: rate limiting y paginación, migraciones con Alembic, multi-tenant y retención de datos.",
-            "**Integraciones reales**: sustituir ERP, envíos, pagos y CRM externo simulados por APIs reales "
-            "detrás de las mismas herramientas.",
-            "**Evaluación**: ampliar el conjunto etiquetado (hoy 40 casos) para comparar con más potencia Clef "
-            "frente al respaldo heurístico.",
+        ("AGENTE", BLUE, "quién construye y verifica", [
+            "Código, docs y PPTX con asistentes y subagentes.",
+            "Rama + commit convencional por cambio.",
+            "Registro en AI log, CHANGELOG y SPECS.",
         ]),
     ]
-    for px_x, title, accent, title_color, marker, items in panels:
-        rect(slide, px_x, content_top, panel_w, panel_h, fill=PANEL, line=PANEL_BORDER,
-             lw=1, radius=14)
-        rect(slide, px_x + 0.5, content_top + 14, 3, panel_h - 28, fill=accent)
-        tf = text_frame(slide, px_x + 22, content_top + 20, panel_w - 44, panel_h - 40)
-        p = para(tf, first=True, space_after=14)
-        add_rich(p, title, 17, title_color, bold=True, spacing=1.0)
-        for idx, text in enumerate(items):
-            p = para(tf, space_after=(11 if idx < len(items) - 1 else 0), line_spacing=LS(1.4))
-            add_run(p, marker, 12.5, accent, bold=True)
-            add_run(p, "  ", 12.5, LIGHT)
-            add_rich(p, text, 12.5, LIGHT)
+    for idx, (title, color, subtitle, items) in enumerate(cards):
+        y = card_top + idx * (card_h + 12)
+        rect(slide, left_x, y, left_w, card_h, fill=PANEL, line=PANEL_BORDER, lw=1, radius=12)
+        rect(slide, left_x + 0.5, y + 12, 3, card_h - 24, fill=color)
+        tf_card = text_frame(slide, left_x + 18, y + 14, left_w - 36, card_h - 28)
+        add_rich(para(tf_card, first=True, space_after=2), title, 16, color, bold=True, spacing=1.0)
+        add_rich(para(tf_card, space_after=8), subtitle, 11, MUTED)
+        for item_idx, item in enumerate(items):
+            p = para(tf_card, space_after=(5 if item_idx < len(items) - 1 else 0),
+                     line_spacing=LS(1.35))
+            add_run(p, "• ", 11.5, color, bold=True)
+            add_rich(p, item, 11.5, LIGHT)
 
-    end_text = ("Repositorio: github.com/alosslessdev/crm-inteligente · rama main · PRs #7, #9, #10 y #11 "
-                "integrados · Documentación: README, docs/ARQUITECTURA, docs/SPECS")
-    tf_end = text_frame(slide, PADX, 642, CONTENT_W, 15)
-    add_rich(para(tf_end, first=True, align=PP_ALIGN.CENTER), end_text, 12, MUTED)
-    footer(slide, "Gracias", "5 / 5")
+    tf = text_frame(slide, right_x, content_top, right_w, 18)
+    add_rich(para(tf, first=True), "18 ENTRADAS · 08–16 DIC 2026", 12, BLUE, bold=True, spacing=1.6)
+    tl_top = content_top + 26
+    tl_gap = 8
+    row_h = (total_h - 26 - 4 * tl_gap) / 5
+    rows = [
+        ("08–09 dic", "Base ejecutable",
+         "API, agentes, RAG, UI y tests · JEV con opencode · adaptadores de canal.", GREEN),
+        ("10–12 dic", "Datos, evaluación e inferencia",
+         "pgvector y colas Redis · embeddings reales, evaluación y Docker · Clef local en GPU y calibración.", BLUE),
+        ("13–14 dic", "Diseño y documentación",
+         "Diagrama de arquitectura y documentación inicial del proyecto.", AMBER),
+        ("15 dic", "Canales reales",
+         "Gmail OAuth+refresh, watch INBOX/SPAM, Pub/Sub y túnel · anti-bucles, rebotes y RFC 2047 · "
+         "WhatsApp Baileys con dos sesiones y resolución LID.", BLUE),
+        ("16 dic", "Cierre y endurecimiento",
+         "Identidad multi-canal · herramientas externas simuladas · SLA, cola y avisos · specs y PPTX · "
+         "opencode · supervisores Pinggy/ngrok.", GREEN),
+    ]
+    for idx, (date, title, body, color) in enumerate(rows):
+        y = tl_top + idx * (row_h + tl_gap)
+        rect(slide, right_x, y, right_w, row_h, fill=CARD, line=PANEL_BORDER, lw=1, radius=10)
+        rect(slide, right_x + 12, y + 12, 96, 28, fill="1D2D44", radius=14)
+        tf_date = text_frame(slide, right_x + 12, y + 12, 96, 28, anchor="middle", wrap=False)
+        add_rich(para(tf_date, first=True, align=PP_ALIGN.CENTER), date, 11, color, bold=True)
+        tf_row = text_frame(slide, right_x + 124, y + 9, right_w - 138, row_h - 14)
+        add_rich(para(tf_row, first=True, space_after=2), title, 13, TEXT, bold=True)
+        add_rich(para(tf_row, line_spacing=LS(1.35)), body, 11, SUB)
+
+    strip_y = content_top + total_h + 10
+    strip_h = 66
+    rect(slide, PADX, strip_y, CONTENT_W, strip_h, fill=STRIP_BG, line=STRIP_BORDER,
+         lw=1, radius=10)
+    tf_strip = text_frame(slide, PADX + 18, strip_y + 9, CONTENT_W - 36, strip_h - 18)
+    p = para(tf_strip, first=True, space_after=3)
+    add_run(p, "TRAZABILIDAD Y VERIFICACIÓN   ", 11.5, BLUE_LIGHT, bold=True, spacing=1.0)
+    add_rich(p, "18 hitos registrados · rama + PR + commit identificable · revisión del estudiante en cada etapa.", 11.5, LIGHT)
+    p = para(tf_strip, line_spacing=LS(1.3))
+    add_rich(p, "Verificación por hito: `pytest`, Gmail real y E2E de WhatsApp, evaluación JEV con 40 casos, "
+                "UI en navegador y CI GitHub Actions en Python 3.11/3.12.", 11.5, SUB)
+
+    footer(slide, "AI_DEVELOPMENT_LOG.md · docs/SPECS/ai-log.md", "5 / 6")
     slide.notes_slide.notes_text_frame.text = (
-        "Cierre: demo verificada en canales reales, colaboración IA–humano con SLA, persistencia real y "
-        "pruebas en CI. Próximos pasos: endurecimiento de canales, producción e integraciones reales."
+        "Resumen del AI Development Log: 18 entradas del 8 al 16 de diciembre. "
+        "Humano define alcance, OAuth, QR y merge commits; agentes implementan código, docs y PPTX, "
+        "verificados por el estudiante. Fases: base, datos/IA, documentación, canales reales y cierre."
+    )
+    return slide
+
+
+# --------------------------------------------------------------------------- #
+# Lámina 6 · Números de entrega: issues, PRs y autoría de commits
+# --------------------------------------------------------------------------- #
+def slide_delivery_metrics(prs):
+    slide = new_slide(prs)
+    header(slide, "05 · Entrega y trazabilidad",
+           ["Números de entrega: issues, PRs y autoría de commits"], content_top=112)
+
+    content_top = 118
+    gap = 16
+    card_w = (CONTENT_W - 2 * gap) / 3
+    card_h = 136
+    kpis = [
+        ("ISSUES", "7 / 7", "CERRADOS · 100%", "2 humano · 5 agente · GitHub Issues", GREEN),
+        ("COMMITS", "65", "IDENTIFICABLES", "14 humano · 51 agente · rama main", BLUE),
+        ("PULL REQUESTS", "14 / 14", "MERGEADOS · 100%", "cada PR con merge commit y rama propia", GREEN),
+    ]
+    for idx, (label, value, status, detail, color) in enumerate(kpis):
+        x = PADX + idx * (card_w + gap)
+        rect(slide, x, content_top, card_w, card_h, fill=PANEL, line=PANEL_BORDER,
+             lw=1, radius=12)
+        tf = text_frame(slide, x + 18, content_top + 14, card_w - 36, 16)
+        add_rich(para(tf, first=True), label, 11.5, BLUE, bold=True, spacing=1.6)
+        tf = text_frame(slide, x + 18, content_top + 34, card_w - 36, 50)
+        add_rich(para(tf, first=True), value, 36, TEXT, bold=True)
+        tf = text_frame(slide, x + 18, content_top + 86, card_w - 36, 17)
+        add_rich(para(tf, first=True), status, 11.5, color, bold=True, spacing=0.8)
+        tf = text_frame(slide, x + 18, content_top + 106, card_w - 36, 18)
+        add_rich(para(tf, first=True), detail, 10.5, MUTED)
+
+    panels_y = content_top + card_h + 18
+    panels_h = 246
+    left_w = 460
+    right_x = PADX + left_w + 18
+    right_w = CONTENT_W - left_w - 18
+
+    # Panel izquierdo: estado y autoría de issues
+    rect(slide, PADX, panels_y, left_w, panels_h, fill=PANEL, line=PANEL_BORDER,
+         lw=1, radius=12)
+    tf = text_frame(slide, PADX + 20, panels_y + 18, left_w - 40, 20)
+    add_rich(para(tf, first=True), "ISSUES · ESTADO Y AUTORÍA", 13, BLUE_LIGHT,
+             bold=True, spacing=1.2)
+    tf = text_frame(slide, PADX + 20, panels_y + 40, left_w - 40, 16)
+    add_rich(para(tf, first=True), "7 issues registrados · 0 abiertos al cierre", 11, MUTED)
+    tf = text_frame(slide, PADX + 20, panels_y + 74, left_w - 40, 16)
+    add_rich(para(tf, first=True), "ESTADO   7 / 7 CERRADOS (100%)", 11.5, GREEN, bold=True)
+    bar_x = PADX + 20
+    bar_w = left_w - 40
+    rect(slide, bar_x, panels_y + 98, bar_w, 12, fill="0F141B", radius=6)
+    rect(slide, bar_x, panels_y + 98, bar_w, 12, fill=GREEN, radius=6)
+    tf = text_frame(slide, PADX + 20, panels_y + 132, left_w - 40, 16)
+    add_rich(para(tf, first=True), "AUTORÍA   HUMANO 2 (29%) · AGENTE 5 (71%)", 11.5, BLUE_LIGHT, bold=True)
+    human_w = bar_w * 2 / 7
+    rect(slide, bar_x, panels_y + 156, human_w - 2, 12, fill=GREEN, radius=6)
+    rect(slide, bar_x + human_w, panels_y + 156, bar_w - human_w, 12, fill=BLUE, radius=6)
+    legend_y = panels_y + 178
+    rect(slide, bar_x, legend_y + 4, 9, 9, fill=GREEN)
+    tf = text_frame(slide, bar_x + 15, legend_y, 150, 16)
+    add_rich(para(tf, first=True), "Humano · 2 issues", 11, LIGHT)
+    rect(slide, bar_x + 190, legend_y + 4, 9, 9, fill=BLUE)
+    tf = text_frame(slide, bar_x + 205, legend_y, 180, 16)
+    add_rich(para(tf, first=True), "Agente · 5 issues", 11, LIGHT)
+    tf = text_frame(slide, PADX + 20, panels_y + 208, left_w - 40, 18)
+    add_rich(para(tf, first=True), "GitHub Issues #1–#8 (7 cerrados; #7 es pull request).", 10.5, FAINT)
+
+    # Panel derecho: desglose de commits humano / agente
+    rect(slide, right_x, panels_y, right_w, panels_h, fill=PANEL, line=PANEL_BORDER,
+         lw=1, radius=12)
+    tf = text_frame(slide, right_x + 20, panels_y + 18, right_w - 40, 20)
+    add_rich(para(tf, first=True), "COMMITS · AUTORÍA IDENTIFICABLE", 13, BLUE_LIGHT,
+             bold=True, spacing=1.2)
+    tf = text_frame(slide, right_x + 20, panels_y + 40, right_w - 40, 16)
+    add_rich(para(tf, first=True), "git rev-list --count HEAD · rama main", 11, MUTED)
+    bar_x2 = right_x + 20
+    bar_w2 = right_w - 40
+    human_w2 = bar_w2 * 14 / 65
+    rect(slide, bar_x2, panels_y + 72, bar_w2, 26, fill="0F141B", radius=8)
+    rect(slide, bar_x2, panels_y + 72, human_w2 - 2, 26, fill=GREEN, radius=8)
+    rect(slide, bar_x2 + human_w2, panels_y + 72, bar_w2 - human_w2, 26, fill=BLUE, radius=8)
+    tf = text_frame(slide, bar_x2, panels_y + 74, human_w2 - 8, 22, anchor="middle", wrap=False)
+    add_rich(para(tf, first=True, align=PP_ALIGN.CENTER), "14", 12, BG, bold=True)
+    tf = text_frame(slide, bar_x2 + human_w2, panels_y + 74, bar_w2 - human_w2 - 8, 22,
+                    anchor="middle", wrap=False)
+    add_rich(para(tf, first=True, align=PP_ALIGN.CENTER), "51", 12, BG, bold=True)
+
+    mini_gap = 14
+    mini_w = (bar_w2 - mini_gap) / 2
+    mini_y = panels_y + 112
+    mini_h = 116
+    mini = [
+        (bar_x2, "HUMANO · 14 (21.5%)", GREEN, [
+            "Merge commits de PR firmados por `alosslessdev`.",
+            "Integran cada rama en `main` con historial visible.",
+        ]),
+        (bar_x2 + mini_w + mini_gap, "AGENTE · 51 (78.5%)", BLUE, [
+            "Commits `feat`, `fix`, `test`, `docs`, `chore` y merges de rama.",
+            "Registrados en AI log, CHANGELOG y SPECS.",
+        ]),
+    ]
+    for mx, title, color, items in mini:
+        rect(slide, mx, mini_y, mini_w, mini_h, fill=CARD, line=PANEL_BORDER, lw=1, radius=10)
+        tf = text_frame(slide, mx + 14, mini_y + 12, mini_w - 28, mini_h - 22)
+        add_rich(para(tf, first=True, space_after=5), title, 12.5, color, bold=True)
+        for idx, item in enumerate(items):
+            p = para(tf, space_after=(4 if idx < len(items) - 1 else 0), line_spacing=LS(1.35))
+            add_run(p, "• ", 11, color, bold=True)
+            add_rich(p, item, 11, LIGHT)
+
+    strip_y = panels_y + panels_h + 14
+    strip_h = 92
+    rect(slide, PADX, strip_y, CONTENT_W, strip_h, fill=STRIP_BG, line=STRIP_BORDER,
+         lw=1, radius=10)
+    tf_strip = text_frame(slide, PADX + 18, strip_y + 10, CONTENT_W - 36, strip_h - 18)
+    p = para(tf_strip, first=True, space_after=4)
+    add_run(p, "MÉTODO DE CONTEO   ", 11.5, BLUE_LIGHT, bold=True, spacing=1.0)
+    add_rich(p, "Git history de `main`: 65 commits = 14 merge commits de PR (humano) + 51 commits de desarrollo/rama (agente). "
+                "Issues y PRs consultados vía GitHub API.", 11.5, LIGHT)
+    p = para(tf_strip, space_after=4, line_spacing=LS(1.3))
+    add_run(p, "AL CIERRE   ", 11.5, BLUE_LIGHT, bold=True, spacing=1.0)
+    add_rich(p, "7/7 issues cerrados · 14/14 PRs mergeados · CI verde en Python 3.11/3.12 · "
+                "fuente reproducible con `git rev-list`, `gh issue list` y `gh pr list`.", 11.5, SUB)
+    p = para(tf_strip, line_spacing=LS(1.25))
+    add_rich(p, "Nota: las cifras incluyen el PR de esta presentación (16 dic 2026).", 10.5, FAINT)
+
+    footer(slide, "GitHub Issues · Pull requests · git rev-list --count HEAD", "6 / 6")
+    slide.notes_slide.notes_text_frame.text = (
+        "Números de la entrega: 7 issues cerrados (2 humano, 5 agente), 65 commits identificables "
+        "(14 merge commits de PR por humano, 51 commits de desarrollo/rama por agente), 14 PRs mergeados "
+        "y CI verde en Python 3.11/3.12. Las cifras incluyen este PR."
     )
     return slide
 
@@ -820,7 +986,8 @@ def main(out_path: Path):
     slide_problem(prs)
     slide_architecture(prs)
     slide_jev(prs)
-    slide_status(prs)
+    slide_ai_log(prs)
+    slide_delivery_metrics(prs)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     prs.save(out_path)
     print(f"Escrito {out_path} ({out_path.stat().st_size} bytes, {len(prs.slides)} láminas)")

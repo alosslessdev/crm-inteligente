@@ -220,7 +220,8 @@ integraciones externas simuladas (ERP, envíos, pagos, CRM externo) por APIs rea
 
 ## Presentación y documentación
 
-- Presentación (5 láminas): [`docs/PRESENTACION.pdf`](docs/PRESENTACION.pdf),
-  [`docs/PRESENTACION.pptx`](docs/PRESENTACION.pptx) y [`docs/PRESENTACION.md`](docs/PRESENTACION.md).
+- Presentación (PPTX 6 láminas, 16:9; PDF/HTML 5 láminas): [`docs/PRESENTACION.pptx`](docs/PRESENTACION.pptx),
+  [`docs/PRESENTACION.pdf`](docs/PRESENTACION.pdf), [`docs/presentacion.html`](docs/presentacion.html)
+  y [`docs/PRESENTACION.md`](docs/PRESENTACION.md).
 - Especificaciones: [`docs/SPECS/`](docs/SPECS/README.md) · Arquitectura:
   [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) · Guía de entrega: [`ENTREGA.md`](ENTREGA.md).
