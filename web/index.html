@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CRM Inteligente · Atención con IA</title>
-  <link rel="stylesheet" href="/web/styles.css">
+  <link rel="stylesheet" href="/web/styles.css?v=20261216b">
 </head>
 <body>
   <div id="app">
@@ -81,11 +81,22 @@
             <div class="chat-head"><strong>Ventana de atención</strong><span id="chat-state" class="badge">Nueva conversación</span></div>
             <div id="chat-messages" class="chat-messages"><div class="bubble ai">¡Hola! Soy el asistente del CRM. Cuéntame en qué puedo ayudarte.</div></div>
             <div id="chat-form" class="chat-form">
-              <label class="chat-contact-field">Cliente
-                <select id="chat-contact" aria-label="Seleccionar cliente">
-                  <option value="">Selecciona un contacto…</option>
-                </select>
-              </label>
+              <div class="chat-picker-row">
+                <label class="chat-contact-field">Cliente
+                  <select id="chat-contact" aria-label="Seleccionar cliente">
+                    <option value="">Selecciona un contacto…</option>
+                  </select>
+                </label>
+                <label class="chat-contact-field">Canal
+                  <select id="chat-channel" aria-label="Seleccionar canal">
+                    <option value="whatsapp" selected>WhatsApp</option>
+                    <option value="web">Web</option>
+                    <option value="email">Email</option>
+                    <option value="gmail">Gmail</option>
+                    <option value="instagram">Instagram</option>
+                  </select>
+                </label>
+              </div>
               <div class="chat-row"><input id="chat-input" placeholder="Selecciona un cliente para escribir…" disabled><button id="chat-send" class="primary" disabled>Enviar</button></div>
             </div>
           </div>
@@ -132,6 +143,6 @@
       <p id="login-error" class="error"></p>
     </form>
   </div>
-  <script src="/web/app.js"></script>
+  <script src="/web/app.js?v=20261216b"></script>
 </body>
 </html>

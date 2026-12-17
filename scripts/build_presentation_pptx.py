@@ -397,7 +397,7 @@ def slide_problem(prs):
     stats = [
         ("1–2 s", " respuesta en el chat"),
         ("40 casos", " etiquetados para evaluar JEV"),
-        ("118", " pruebas pasando (7 opt-in)"),
+        ("119", " pruebas pasando (7 opt-in)"),
         ("4", " procesos locales supervisados"),
     ]
     for idx, (value, desc) in enumerate(stats):
@@ -858,8 +858,8 @@ def slide_delivery_metrics(prs):
     card_h = 136
     kpis = [
         ("ISSUES", "7 / 7", "CERRADOS · 100%", "2 humano · 5 agente · GitHub Issues", GREEN),
-        ("COMMITS", "65", "IDENTIFICABLES", "14 humano · 51 agente · rama main", BLUE),
-        ("PULL REQUESTS", "14 / 14", "MERGEADOS · 100%", "cada PR con merge commit y rama propia", GREEN),
+        ("COMMITS", "67", "IDENTIFICABLES", "15 humano · 52 agente · rama main", BLUE),
+        ("PULL REQUESTS", "15 / 15", "MERGEADOS · 100%", "cada PR con merge commit y rama propia", GREEN),
     ]
     for idx, (label, value, status, detail, color) in enumerate(kpis):
         x = PADX + idx * (card_w + gap)
@@ -919,26 +919,26 @@ def slide_delivery_metrics(prs):
     add_rich(para(tf, first=True), "git rev-list --count HEAD · rama main", 11, MUTED)
     bar_x2 = right_x + 20
     bar_w2 = right_w - 40
-    human_w2 = bar_w2 * 14 / 65
+    human_w2 = bar_w2 * 15 / 67
     rect(slide, bar_x2, panels_y + 72, bar_w2, 26, fill="0F141B", radius=8)
     rect(slide, bar_x2, panels_y + 72, human_w2 - 2, 26, fill=GREEN, radius=8)
     rect(slide, bar_x2 + human_w2, panels_y + 72, bar_w2 - human_w2, 26, fill=BLUE, radius=8)
     tf = text_frame(slide, bar_x2, panels_y + 74, human_w2 - 8, 22, anchor="middle", wrap=False)
-    add_rich(para(tf, first=True, align=PP_ALIGN.CENTER), "14", 12, BG, bold=True)
+    add_rich(para(tf, first=True, align=PP_ALIGN.CENTER), "15", 12, BG, bold=True)
     tf = text_frame(slide, bar_x2 + human_w2, panels_y + 74, bar_w2 - human_w2 - 8, 22,
                     anchor="middle", wrap=False)
-    add_rich(para(tf, first=True, align=PP_ALIGN.CENTER), "51", 12, BG, bold=True)
+    add_rich(para(tf, first=True, align=PP_ALIGN.CENTER), "52", 12, BG, bold=True)
 
     mini_gap = 14
     mini_w = (bar_w2 - mini_gap) / 2
     mini_y = panels_y + 112
     mini_h = 116
     mini = [
-        (bar_x2, "HUMANO · 14 (21.5%)", GREEN, [
+        (bar_x2, "HUMANO · 15 (22.4%)", GREEN, [
             "Merge commits de PR firmados por `alosslessdev`.",
             "Integran cada rama en `main` con historial visible.",
         ]),
-        (bar_x2 + mini_w + mini_gap, "AGENTE · 51 (78.5%)", BLUE, [
+        (bar_x2 + mini_w + mini_gap, "AGENTE · 52 (77.6%)", BLUE, [
             "Commits `feat`, `fix`, `test`, `docs`, `chore` y merges de rama.",
             "Registrados en AI log, CHANGELOG y SPECS.",
         ]),
@@ -959,19 +959,19 @@ def slide_delivery_metrics(prs):
     tf_strip = text_frame(slide, PADX + 18, strip_y + 10, CONTENT_W - 36, strip_h - 18)
     p = para(tf_strip, first=True, space_after=4)
     add_run(p, "MÉTODO DE CONTEO   ", 11.5, BLUE_LIGHT, bold=True, spacing=1.0)
-    add_rich(p, "Git history de `main`: 65 commits = 14 merge commits de PR (humano) + 51 commits de desarrollo/rama (agente). "
+    add_rich(p, "Git history de `main`: 67 commits = 15 merge commits de PR (humano) + 52 commits de desarrollo/rama (agente). "
                 "Issues y PRs consultados vía GitHub API.", 11.5, LIGHT)
     p = para(tf_strip, space_after=4, line_spacing=LS(1.3))
     add_run(p, "AL CIERRE   ", 11.5, BLUE_LIGHT, bold=True, spacing=1.0)
-    add_rich(p, "7/7 issues cerrados · 14/14 PRs mergeados · CI verde en Python 3.11/3.12 · "
+    add_rich(p, "7/7 issues cerrados · 15/15 PRs mergeados · CI verde en Python 3.11/3.12 · "
                 "fuente reproducible con `git rev-list`, `gh issue list` y `gh pr list`.", 11.5, SUB)
     p = para(tf_strip, line_spacing=LS(1.25))
     add_rich(p, "Nota: las cifras incluyen el PR de esta presentación (16 dic 2026).", 10.5, FAINT)
 
     footer(slide, "GitHub Issues · Pull requests · git rev-list --count HEAD", "6 / 6")
     slide.notes_slide.notes_text_frame.text = (
-        "Números de la entrega: 7 issues cerrados (2 humano, 5 agente), 65 commits identificables "
-        "(14 merge commits de PR por humano, 51 commits de desarrollo/rama por agente), 14 PRs mergeados "
+        "Números de la entrega: 7 issues cerrados (2 humano, 5 agente), 67 commits identificables "
+        "(15 merge commits de PR por humano, 52 commits de desarrollo/rama por agente), 15 PRs mergeados "
         "y CI verde en Python 3.11/3.12. Las cifras incluyen este PR."
     )
     return slide

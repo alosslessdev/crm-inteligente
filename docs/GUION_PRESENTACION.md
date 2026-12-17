@@ -27,7 +27,7 @@ No uses terminales delante del jurado. Si una demo en vivo falla, muestra la con
 | 3 · Arquitectura | 0:45–1:20 | “Cuatro capas: FastAPI + WebSockets + canales; JEV, orquestador, 3 tipos de agentes con 10 herramientas y RAG; PostgreSQL 17 con pgvector y Redis. El dashboard consume la API, no la base; la respuesta humana vuelve al canal del cliente; hay auth por roles y auditoría.” |
 | 4 · JEV y agentes | 1:20–2:00 | “JEV devuelve intención, categoría, prioridad, confianza, agente y probabilidad de escalar. El orquestador elige agente o humano; `no_consulta` (spam/avisos) no se responde. 6 herramientas sobre el CRM y 4 externas simuladas. Evaluación: 40 casos, accuracy 0.85, Macro F1 0.902 y recall de escalado 1.0. En ejecución usamos opencode; Clef-Flash 9B local está implementado y evaluado como opción.” |
 | 5 · IA Development Log | 2:00–2:30 | “18 hitos en 8 días: humano define alcance, OAuth, QR y merge commits; agentes implementan código, docs y PPTX con ramas, commits convencionales y registro auditable en AI_DEVELOPMENT_LOG, CHANGELOG y SPECS.” |
-| 6 · Números de entrega | 2:30–3:00 | “Al cierre: 7/7 issues cerrados (2 humano, 5 agente), 65 commits identificables (14 merge commits de PR humano + 51 agentes), 14/14 PRs mergeados y CI verde. Paso a la demo en vivo.” |
+| 6 · Números de entrega | 2:30–3:00 | “Al cierre: 7/7 issues cerrados (2 humano, 5 agente), 67 commits identificables (15 merge commits de PR humano + 52 agentes), 15/15 PRs mergeados y CI verde. Paso a la demo en vivo.” |
 
 
 ---
@@ -63,7 +63,7 @@ Elige una:
 
 ### 4:50–5:00 · Cierre (10 s)
 
-“En resumen: reduce trabajo repetitivo, no pierde contexto y deja al humano donde aporta. Hay 40 casos evaluados, recall de escalado 1.0, 118 pruebas y documentación completa en el repositorio. Gracias.”
+“En resumen: reduce trabajo repetitivo, no pierde contexto y deja al humano donde aporta. Hay 40 casos evaluados, recall de escalado 1.0, 119 pruebas y documentación completa en el repositorio. Gracias.”
 
 ---
 
@@ -86,4 +86,4 @@ Elige una:
 
 ## Precisión sobre las láminas
 
-El PPTX menciona “Clef-Flash 9B local”, “118 pruebas” y los números de cierre (7 issues, 65 commits, 14 PRs). Para no contradecirte, dilo oralmente así: **“en ejecución corre opencode; Clef local está implementado y evaluado como opción; la suite tiene 118 pruebas; el repositorio está integrado en `main`.”**
+El PPTX menciona “Clef-Flash 9B local”, “119 pruebas” y los números de cierre (7 issues, 67 commits, 15 PRs). Para no contradecirte, dilo oralmente así: **“en ejecución corre opencode; Clef local está implementado y evaluado como opción; la suite tiene 119 pruebas; el repositorio está integrado en `main`.”**
