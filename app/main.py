@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from . import analytics, bootstrap, channels, identity, rag, tickets
+from . import analytics, bootstrap, channels, identity, jev, rag, tickets
 from .config import settings
 from .db import (ActionLog, ChannelState, Contact, Conversation, KnowledgeDoc, Message, Notification,
                  Order, SessionLocal, Solicitud, Ticket, User, get_db, now, uses_pgvector)
@@ -594,6 +594,12 @@ def reindex_knowledge(db: Session = Depends(get_db),
     """Recalcula los embeddings de la base de conocimiento con el motor configurado."""
     rag.rebuild_index(db)
     return {"ok": True, "embeddings": embeddings.backend_name(), "dimension": embeddings.dimension}
+
+
+@app.get("/api/admin/jev-prompt")
+def admin_jev_prompt(_: User = Depends(require_roles("admin"))) -> dict:
+    """Prompt completo del clasificador JEV (solo administradores)."""
+    return jev.prompt_payload()
 
 
 @app.get("/api/audit")

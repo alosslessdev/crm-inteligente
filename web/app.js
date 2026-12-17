@@ -96,6 +96,41 @@ async function loadDashboard() {
   $('chart-intents').innerHTML = svgHBars(data.series.intenciones);
   $('chart-actions').innerHTML = svgHBars(data.series.acciones);
   $('chart-tickets').innerHTML = svgDonut(data.series.tickets);
+  loadJevPrompt();
+}
+
+function renderJevPrompt(data) {
+  $('jev-prompt-meta').textContent = `Motor activo: ${data.engine} · Modelo: ${data.model}`;
+  const notes = (data.notes || []).map((note) => `<p class="muted">${esc(note)}</p>`).join('');
+  $('jev-prompt-body').innerHTML = `
+    <h3>Prompt de sistema</h3>
+    <pre class="prompt-block" id="jev-system-prompt">${esc(data.system_prompt)}</pre>
+    <h3>Plantilla del prompt de usuario</h3>
+    <pre class="prompt-block" id="jev-user-template">${esc(data.user_prompt_template)}</pre>
+    <h3>Ejemplo renderizado</h3>
+    <pre class="prompt-block" id="jev-user-example">${esc(data.example_user_prompt)}</pre>
+    ${notes ? `<div class="jev-prompt-notes">${notes}</div>` : ''}`;
+}
+
+async function loadJevPrompt() {
+  const card = $('jev-prompt-card');
+  if (!card) return;
+  if (!state.user || state.user.role !== 'admin') {
+    card.classList.add('hidden');
+    return;
+  }
+  card.classList.remove('hidden');
+  $('jev-prompt-meta').textContent = 'Cargando…';
+  $('jev-prompt-body').innerHTML = '<p class="muted">Cargando prompt…</p>';
+  try {
+    const data = await api('/api/admin/jev-prompt');
+    if (!state.user || state.user.role !== 'admin') return;
+    renderJevPrompt(data);
+  } catch (err) {
+    if (!state.user || state.user.role !== 'admin') return;
+    $('jev-prompt-meta').textContent = 'No disponible';
+    $('jev-prompt-body').innerHTML = `<p class="error">No se pudo cargar el prompt de JEV: ${esc(err.message)}</p>`;
+  }
 }
 
 // ---------- Contactos ----------

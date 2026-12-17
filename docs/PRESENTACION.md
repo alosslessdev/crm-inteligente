@@ -36,7 +36,7 @@ Repositorio: `github.com/alosslessdev/crm-inteligente` · Documentación en `doc
   respuesta al cliente en tiempo real.
 - **Análisis para decidir**: dashboards con 8 KPIs.
 
-Indicadores: respuesta en 1–2 s en el chat · 40 casos etiquetados para evaluar JEV · 119
+Indicadores: respuesta en 1–2 s en el chat · 40 casos etiquetados para evaluar JEV · 120
 pruebas pasando (7 opt-in) · 4 procesos locales supervisados.
 
 ## Lámina 3 — Arquitectura
@@ -94,9 +94,9 @@ Resumen de `AI_DEVELOPMENT_LOG.md` (18 entradas, 08–16 dic 2026):
 ## Lámina 6 — Números de entrega
 
 - **Issues**: 7/7 cerrados (2 humano · 5 agente).
-- **Commits identificables**: 69 = 16 humano (merge commits de PR) + 53 agente (commits de
+- **Commits identificables**: 71 = 17 humano (merge commits de PR) + 54 agente (commits de
   desarrollo/rama con mensajes convencionales).
-- **Pull requests**: 16/16 mergeados, cada PR con rama propia y merge commit.
+- **Pull requests**: 17/17 mergeados, cada PR con rama propia y merge commit.
 - **Método**: `git rev-list --count HEAD`, `gh issue list --state all`, `gh pr list --state all`
   (al cierre del 16 dic 2026, incluye el PR de la presentación).
 
@@ -114,7 +114,7 @@ Resumen de `AI_DEVELOPMENT_LOG.md` (18 entradas, 08–16 dic 2026):
   5 gráficos.
 - **Persistencia real**: PostgreSQL 17 + pgvector (`vector(768)`), Redis con cola y pub/sub,
   Clef-Flash 9B local con GPU.
-- **Pruebas**: 119 pasando (7 opt-in de infraestructura/E2E) — identidad, SLA, Gmail, Baileys,
+- **Pruebas**: 120 pasando (7 opt-in de infraestructura/E2E) — identidad, SLA, Gmail, Baileys,
   infraestructura real y E2E de WhatsApp; CI en Python 3.11/3.12.
 
 **Pendiente y próximos pasos**

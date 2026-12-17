@@ -155,6 +155,10 @@ HMAC firmado en cabecera `Authorization: Bearer <token>` (excepto endpoints púb
 - Auth: rol `admin`.
 - Respuesta 200: `{"ok": True, "embeddings": str, "dimension": int}`.
 
+### GET /api/admin/jev-prompt
+- Auth: rol `admin` (sin token 401; roles `agente`/`supervisor` 403).
+- Respuesta 200: `{"engine": str, "model": str, "system_prompt": str, "user_prompt_template": str, "example_user_prompt": str, "notes": [str]}`. Expone la fuente de verdad del prompt activo de JEV en `app/jev.py` (motor y modelo según `JEV_ENGINE`; plantilla del prompt de usuario con los últimos 4 mensajes de historial recortados a 200 caracteres; ejemplo renderizado). Las notas indican que el respaldo heurístico no usa prompt y que el motor `clef` usa las preguntas de decisión de `app/jev_client.py`.
+
 ### GET /api/audit
 - Auth: usuario. Query: `limit` (default 50, máximo 300).
 - Respuesta 200: lista de entradas de auditoría.
