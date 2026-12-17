@@ -131,6 +131,27 @@ def test_chat_accepts_selected_contact(client: TestClient):
     assert missing.status_code == 404
 
 
+def test_chat_conversation_is_separated_by_channel(client: TestClient, monkeypatch):
+    monkeypatch.setattr(channels, "deliver",
+                        lambda channel, contact, text, context=None: channels.Delivery(True, "ok"))
+    token = client.post("/api/auth/login", json={"email": "admin@crm.demo", "password": "demo1234"}).json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    created = client.post("/api/contacts", headers=headers, json={
+        "name": "Cliente Canales", "email": "canales@example.com", "whatsapp": "50763140399",
+    }).json()
+    wa = client.post("/api/chat", json={
+        "text": "¿Cuál es el horario de atención?", "contact_id": created["id"],
+        "channel": "whatsapp",
+    }).json()
+    web = client.post("/api/chat", json={
+        "text": "¿Cuál es el horario de atención?", "contact_id": created["id"], "channel": "web",
+    }).json()
+    assert wa["conversation_id"] != web["conversation_id"]
+    with SessionLocal() as db:
+        assert db.get(Conversation, wa["conversation_id"]).channel == "whatsapp"
+        assert db.get(Conversation, web["conversation_id"]).channel == "web"
+
+
 def test_sales_agent_registers_opportunity(client: TestClient):
     response = client.post("/api/chat", json={
         "text": "¿Cuánto cuesta el plan Pro?", "name": "Cliente Nuevo",

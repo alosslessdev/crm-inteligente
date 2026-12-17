@@ -16,7 +16,9 @@ AGENT_NAMES = ("ejecutor", "soporte", "ventas")
 def open_conversation(db: Session, contact: Contact, channel: str) -> Conversation:
     conversation = (
         db.query(Conversation)
-        .filter(Conversation.contact_id == contact.id, Conversation.status != "cerrada")
+        .filter(Conversation.contact_id == contact.id,
+                Conversation.channel == channel,
+                Conversation.status != "cerrada")
         .order_by(Conversation.id.desc())
         .first()
     )

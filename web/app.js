@@ -313,6 +313,16 @@ function selectedChatContact() {
   return state.chatContacts.find((c) => c.id === state.chatContactId) || null;
 }
 
+function selectedChatChannel() {
+  const select = $('chat-channel');
+  return (select && select.value) || 'whatsapp';
+}
+
+function selectedChatChannelLabel() {
+  const select = $('chat-channel');
+  return select?.selectedOptions?.[0]?.textContent?.trim() || 'WhatsApp';
+}
+
 function updateChatContactState() {
   const contact = selectedChatContact();
   const input = $('chat-input');
@@ -334,7 +344,9 @@ function resetChatForContact(contact) {
   $('chat-messages').innerHTML = contact
     ? `<div class="bubble ai">Hola ${esc(contact.name)}. Soy el asistente del CRM. ¿En qué puedo ayudarte?</div>`
     : '<div class="bubble ai">Selecciona un contacto para iniciar la conversación.</div>';
-  $('chat-state').textContent = contact ? `Contacto: ${contact.name}` : 'Selecciona un contacto';
+  $('chat-state').textContent = contact
+    ? `Contacto: ${contact.name} · ${selectedChatChannelLabel()}`
+    : 'Selecciona un contacto';
   updateChatContactState();
   if (contact) $('chat-input').focus();
 }
@@ -345,10 +357,23 @@ function changeChatContact() {
   resetChatForContact(selectedChatContact());
 }
 
+function changeChatChannel() {
+  const contact = selectedChatContact();
+  if (contact) resetChatForContact(contact);
+  else updateChatContactState();
+}
+
 async function loadChat() {
   const select = $('chat-contact');
   if (!select) return;
-  await loadChatContacts();
+  try {
+    await loadChatContacts();
+  } catch (error) {
+    $('chat-state').textContent = `No se pudieron cargar contactos: ${error.message}`;
+    throw error;
+  }
+  const channelSelect = $('chat-channel');
+  if (channelSelect && !channelSelect.value) channelSelect.value = 'whatsapp';
   if (!selectedChatContact() && state.conversationId) resetChatForContact(null);
 }
 
@@ -415,7 +440,8 @@ async function sendChat() {
   addBubble(text, 'cliente');
   try {
     const result = await api('/api/chat', { method: 'POST', body: {
-      text, contact_id: contact.id, channel: 'web', conversation_id: state.conversationId,
+      text, contact_id: contact.id, channel: selectedChatChannel(),
+      conversation_id: state.conversationId,
     } });
     state.conversationId = result.conversation_id;
     if (result.ws_ticket) connectWS(result.ws_ticket);
@@ -642,6 +668,7 @@ function init() {
   setInterval(tickQueueCountdowns, 1000);
   $('contact-search').oninput = (e) => loadContacts(e.target.value);
   $('chat-contact').onchange = changeChatContact;
+  $('chat-channel').onchange = changeChatChannel;
   $('chat-send').onclick = sendChat;
   $('chat-input').onkeydown = (e) => { if (e.key === 'Enter') sendChat(); };
   $('login-form').onsubmit = (e) => { e.preventDefault(); login($('login-email').value, $('login-password').value).catch((err) => $('login-error').textContent = err.message); };
